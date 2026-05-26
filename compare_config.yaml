@@ -1,0 +1,38 @@
+idcorr:
+  file: ./input/idcorr.csv
+  header: false
+global:
+  normalize:
+    multi_value:
+      delimiter: "|"
+      sort_items: true
+      keep_duplicate_count: true
+output:
+  base_dir: ./output
+  display_mode: diff_only
+comparison_jobs:
+  - name: document
+    type: document
+    enabled: true
+    source_dir: ./input/document/source
+    target_dir: ./input/document/target
+  - name: content
+    type: content
+    enabled: true
+    source: ./input/content/source_content.csv
+    target: ./input/content/target_content.csv
+  - name: vd_structure
+    type: vd_structure
+    enabled: true
+    source: ./input/vd_structure/source_vd_structure.csv
+    target: ./input/vd_structure/target_vd_structure.csv
+  - name: cabinet
+    type: cabinet
+    enabled: true
+    source: ./input/cabinet/source_cabinet.csv
+    target: ./input/cabinet/target_cabinet.csv
+  - name: folder
+    type: folder
+    enabled: true
+    source: ./input/folder/source_folder.csv
+    target: ./input/folder/target_folder.csv

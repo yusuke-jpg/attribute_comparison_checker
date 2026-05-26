@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(slots=True)
+class IdCorrConfig:
+    file: Path
+    header: bool = False
+
+
+@dataclass(slots=True)
+class MultiValueNormalizeConfig:
+    delimiter: str = "|"
+    sort_items: bool = True
+    keep_duplicate_count: bool = True
+
+
+@dataclass(slots=True)
+class GlobalConfig:
+    normalize: MultiValueNormalizeConfig = field(default_factory=MultiValueNormalizeConfig)
+
+
+@dataclass(slots=True)
+class OutputConfig:
+    base_dir: Path = Path("./output")
+    display_mode: str = "diff_only"
+
+
+@dataclass(slots=True)
+class JobConfig:
+    name: str
+    type: str
+    enabled: bool = True
+    source: str | None = None
+    target: str | None = None
+    source_dir: str | None = None
+    target_dir: str | None = None
+    exclude_attributes: list[str] = field(default_factory=list)
+    multi_value_attributes: list[str] = field(default_factory=list)
+    attribute_mappings: list[dict[str, str]] = field(default_factory=list)
+    options: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class AppConfig:
+    idcorr: IdCorrConfig
+    global_config: GlobalConfig
+    output: OutputConfig
+    comparison_jobs: list[JobConfig]
+    root_dir: Path
+
+
+@dataclass(slots=True)
+class IdCorrMaps:
+    raw_rows: list[tuple[str, str, str]]
+    by_type: dict[str, dict[str, str]]
+    reverse_by_type: dict[str, dict[str, str]]
+
+
+@dataclass(slots=True)
+class ErrorRecord:
+    job_name: str
+    error_code: str
+    message: str
+    source_id: str = ""
+    target_id: str = ""
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
+class ResultRecord:
+    job_name: str
+    result_type: str
+    source_id: str
+    target_id: str
+    source_values: dict[str, str]
+    target_values: dict[str, str]
+    diff_attributes: list[str]
+
+
+@dataclass(slots=True)
+class AttributeSummaryRecord:
+    attribute_name: str
+    compare_type: str
+    compared_count: int = 0
+    diff_count: int = 0
+
+
+@dataclass(slots=True)
+class JobArtifacts:
+    results: list[ResultRecord] = field(default_factory=list)
+    errors: list[ErrorRecord] = field(default_factory=list)
+    attribute_summary: dict[str, AttributeSummaryRecord] = field(default_factory=dict)
+

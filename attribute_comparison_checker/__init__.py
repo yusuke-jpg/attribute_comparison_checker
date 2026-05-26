@@ -1,0 +1,1 @@
+"""Attribute comparison tool package."""
