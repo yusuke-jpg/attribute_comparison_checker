@@ -18,13 +18,13 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
         _register_idcorr_mapping(connection, idcorr, id_type, job.type)
         _create_standard_match_tables(connection)
         for duplicate_id in _find_duplicates(connection, "source_csv", "r_object_id"):
-            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id))
+            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id, details={"table": "source_csv", "key_column": "r_object_id"}))
         for duplicate_id in _find_duplicates(connection, "target_csv", "r_object_id"):
-            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_ID", "target CSVでIDが重複", target_id=duplicate_id))
+            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_ID", "target CSVでIDが重複", target_id=duplicate_id, details={"table": "target_csv", "key_column": "r_object_id"}))
         for row in _find_missing_mapping_rows(connection, "source"):
-            artifacts.errors.append(ErrorRecord(job.name, "SOURCE_ID_NOT_FOUND", "idcorrの移行前IDがsource CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"]))
+            artifacts.errors.append(ErrorRecord(job.name, "SOURCE_ID_NOT_FOUND", "idcorrの移行前IDがsource CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "source", "idcorr_type": "Revision" if job.type == "document" else "Folder"}))
         for row in _find_missing_mapping_rows(connection, "target"):
-            artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"]))
+            artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "target", "idcorr_type": "Revision" if job.type == "document" else "Folder"}))
         compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"))
         attributes = _resolve_attributes(job, compare_pairs)
         _create_standard_diff_table(connection, job, attributes)
@@ -279,7 +279,16 @@ def _compare_rows(job, source_id, target_id, source_row, target_row, attributes,
     sql_diff_attributes = set(filter(None, (sql_row or {}).get("sql_diff_attributes", "").split("|")))
     for logical_name, (source_attr, target_attr) in attributes.items():
         if source_attr not in source_row or target_attr not in target_row:
-            artifacts.errors.append(ErrorRecord(job.name, "ATTRIBUTE_COLUMN_MISSING", "必要な属性列がCSVに存在しない", source_id=source_id, target_id=target_id, details={"attribute": logical_name}))
+            artifacts.errors.append(
+                ErrorRecord(
+                    job.name,
+                    "ATTRIBUTE_COLUMN_MISSING",
+                    "必要な属性列がCSVに存在しない",
+                    source_id=source_id,
+                    target_id=target_id,
+                    details={"attribute": logical_name, "source_column": source_attr, "target_column": target_attr},
+                )
+            )
             continue
         left = source_row.get(source_attr, "")
         right = target_row.get(target_attr, "")

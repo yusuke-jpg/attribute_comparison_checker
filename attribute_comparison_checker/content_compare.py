@@ -19,14 +19,14 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
         source_by_key = _load_content_index(connection, "source_content_expanded", "source_parent_id")
         target_by_key = _load_content_index(connection, "target_content_expanded", "source_parent_id")
         for key in _find_duplicate_keys(connection, "source_content_expanded", "source_parent_id"):
-            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_CONTENT_KEY", "source側Content比較キーが重複", source_id=key[0], details={"rendition": key[1]}))
+            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_CONTENT_KEY", "source側Content比較キーが重複", source_id=key[0], details={"compare_key_parent_id": key[0], "rendition": key[1], "missing_side": "source"}))
         for key in _find_duplicate_keys(connection, "target_content_expanded", "target_parent_id"):
-            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_CONTENT_KEY", "target側Content比較キーが重複", target_id=key[0], details={"rendition": key[1]}))
+            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_CONTENT_KEY", "target側Content比較キーが重複", target_id=key[0], details={"compare_key_parent_id": key[0], "rendition": key[1], "missing_side": "target"}))
         for row in _find_missing_revision_content(connection):
             if row["missing_side"] == "source":
-                artifacts.errors.append(ErrorRecord(job.name, "SOURCE_REVISION_CONTENT_MISSING", "idcorr Revisionのsource_idに対応するContentが存在しない", source_id=row["source_id"], target_id=row["target_id"]))
+                artifacts.errors.append(ErrorRecord(job.name, "SOURCE_REVISION_CONTENT_MISSING", "idcorr Revisionのsource_idに対応するContentが存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "source", "idcorr_type": "Revision"}))
             else:
-                artifacts.errors.append(ErrorRecord(job.name, "TARGET_REVISION_CONTENT_MISSING", "idcorr Revisionのtarget_idに対応するContentが存在しない", source_id=row["source_id"], target_id=row["target_id"]))
+                artifacts.errors.append(ErrorRecord(job.name, "TARGET_REVISION_CONTENT_MISSING", "idcorr Revisionのtarget_idに対応するContentが存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "target", "idcorr_type": "Revision"}))
         attributes = _content_attributes(
             fetch_column_names(connection, "source_content"),
             fetch_column_names(connection, "target_content"),

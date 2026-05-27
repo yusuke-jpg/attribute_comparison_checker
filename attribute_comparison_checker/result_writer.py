@@ -55,21 +55,23 @@ def _write_results(path: Path, records: list[ResultRecord]) -> None:
 
 
 def _write_errors(path: Path, records: list[ErrorRecord]) -> None:
-    header = ["job_name", "error_code", "message", "source_id", "target_id", "details"]
+    detail_keys = sorted({key for record in records for key in record.details})
+    header = ["job_name", "error_code", "message", "source_id", "target_id", "details", *[f"detail_{key}" for key in detail_keys]]
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=header, quoting=csv.QUOTE_ALL)
         writer.writeheader()
         for record in records:
-            writer.writerow(
-                {
-                    "job_name": normalize_output_value(record.job_name),
-                    "error_code": normalize_output_value(record.error_code),
-                    "message": normalize_output_value(record.message),
-                    "source_id": normalize_output_value(record.source_id),
-                    "target_id": normalize_output_value(record.target_id),
-                    "details": normalize_output_value("|".join(f"{k}={v}" for k, v in sorted(record.details.items()))),
-                }
-            )
+            row = {
+                "job_name": normalize_output_value(record.job_name),
+                "error_code": normalize_output_value(record.error_code),
+                "message": normalize_output_value(record.message),
+                "source_id": normalize_output_value(record.source_id),
+                "target_id": normalize_output_value(record.target_id),
+                "details": normalize_output_value("|".join(f"{k}={v}" for k, v in sorted(record.details.items()))),
+            }
+            for key in detail_keys:
+                row[f"detail_{key}"] = normalize_output_value(str(record.details.get(key, "")))
+            writer.writerow(row)
 
 
 def _write_summary(path: Path, artifacts: JobArtifacts) -> None:

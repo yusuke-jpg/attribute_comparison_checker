@@ -17,9 +17,9 @@ def run_vd_structure_compare(job: JobConfig, source_path: Path, target_path: Pat
         _register_revision_mapping(connection, idcorr)
         _create_vd_match_tables(connection)
         for row in _find_missing_root_mappings(connection):
-            artifacts.errors.append(ErrorRecord(job.name, "ROOT_REVISION_MAPPING_NOT_FOUND", "root component_idのRevisionマッピングが存在しない", source_id=row["source_root_revision"]))
+            artifacts.errors.append(ErrorRecord(job.name, "ROOT_REVISION_MAPPING_NOT_FOUND", "root component_idのRevisionマッピングが存在しない", source_id=row["source_root_revision"], details={"attribute": "component_id", "scope": "root", "idcorr_type": "Revision"}))
         for row in _find_missing_target_roots(connection):
-            artifacts.errors.append(ErrorRecord(job.name, "TARGET_ROOT_VD_NOT_FOUND", "対応するtarget rootが存在しない", source_id=row["source_root_revision"], target_id=row["target_root_revision"]))
+            artifacts.errors.append(ErrorRecord(job.name, "TARGET_ROOT_VD_NOT_FOUND", "対応するtarget rootが存在しない", source_id=row["source_root_revision"], target_id=row["target_root_revision"], details={"attribute": "component_id", "scope": "root", "missing_side": "target"}))
         component_mapping_errors: set[str] = set()
         source_items = _load_vd_index(connection, "source_vd_matched", "source_root_revision")
         target_items = _load_vd_index(connection, "target_vd_matched", "source_root_revision")
@@ -50,7 +50,7 @@ def run_vd_structure_compare(job: JobConfig, source_path: Path, target_path: Pat
                     if attr == "component_id":
                         if not source_item.get("mapped_component_id"):
                             if left not in component_mapping_errors:
-                                artifacts.errors.append(ErrorRecord(job.name, "COMPONENT_REVISION_MAPPING_NOT_FOUND", "component_idのRevisionマッピングが存在しない", source_id=left))
+                                artifacts.errors.append(ErrorRecord(job.name, "COMPONENT_REVISION_MAPPING_NOT_FOUND", "component_idのRevisionマッピングが存在しない", source_id=left, details={"attribute": "component_id", "scope": "node", "idcorr_type": "Revision"}))
                                 component_mapping_errors.add(left)
                             diff_attributes.append(attr)
                             summary.diff_count += 1

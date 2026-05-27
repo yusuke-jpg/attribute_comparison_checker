@@ -139,17 +139,24 @@ class ComparisonToolApp:
         mapping_tools = ttk.Frame(frame)
         mapping_tools.grid(row=4, column=0, columnspan=2, sticky="ew")
         ttk.Label(mapping_tools, text="attribute_mappings").grid(row=0, column=0, sticky="w")
-        ttk.Button(mapping_tools, text="追加", command=lambda job=job_name: self._open_mapping_dialog(job)).grid(row=0, column=1, padx=(8, 4))
-        ttk.Button(mapping_tools, text="編集", command=lambda job=job_name: self._edit_selected_mapping(job)).grid(row=0, column=2, padx=4)
-        ttk.Button(mapping_tools, text="削除", command=lambda job=job_name: self._remove_selected_mapping(job)).grid(row=0, column=3, padx=4)
+        if job_name == "document":
+            ttk.Button(mapping_tools, text="legacy既定値", command=self._load_document_default_mappings).grid(row=0, column=1, padx=(8, 4))
+            button_offset = 1
+        else:
+            button_offset = 0
+        ttk.Button(mapping_tools, text="追加", command=lambda job=job_name: self._open_mapping_dialog(job)).grid(row=0, column=1 + button_offset, padx=(8, 4))
+        ttk.Button(mapping_tools, text="編集", command=lambda job=job_name: self._edit_selected_mapping(job)).grid(row=0, column=2 + button_offset, padx=4)
+        ttk.Button(mapping_tools, text="削除", command=lambda job=job_name: self._remove_selected_mapping(job)).grid(row=0, column=3 + button_offset, padx=4)
 
-        tree = ttk.Treeview(frame, columns=("name", "source", "target"), show="headings", height=8)
+        tree = ttk.Treeview(frame, columns=("name", "source", "target", "target_candidates"), show="headings", height=8)
         tree.heading("name", text="name")
         tree.heading("source", text="source")
         tree.heading("target", text="target")
+        tree.heading("target_candidates", text="target_candidates")
         tree.column("name", width=180, anchor="w")
         tree.column("source", width=260, anchor="w")
         tree.column("target", width=260, anchor="w")
+        tree.column("target_candidates", width=320, anchor="w")
         tree.grid(row=5, column=0, columnspan=2, sticky="nsew")
         self.job_mapping_views[job_name] = tree
         self.job_mapping_models[job_name] = []
@@ -159,7 +166,10 @@ class ComparisonToolApp:
         frame.rowconfigure(0, weight=1)
         self.log_widget = tk.Text(frame, state="disabled")
         self.log_widget.grid(row=0, column=0, sticky="nsew")
-        ttk.Button(frame, text="出力フォルダを開く", command=self.open_output_dir).grid(row=1, column=0, sticky="e", pady=(8, 0))
+        button_frame = ttk.Frame(frame)
+        button_frame.grid(row=1, column=0, sticky="e", pady=(8, 0))
+        ttk.Button(button_frame, text="ログクリア", command=self.clear_log).grid(row=0, column=0, padx=(0, 8))
+        ttk.Button(button_frame, text="出力フォルダを開く", command=self.open_output_dir).grid(row=0, column=1)
 
     def load_config_dialog(self) -> None:
         selected = filedialog.askopenfilename(filetypes=[("YAML", "*.yaml *.yml")], initialdir=str(self.config_path.parent))
@@ -319,6 +329,7 @@ class ComparisonToolApp:
             selected = filedialog.askopenfilename()
         if selected:
             var.set(selected)
+            self.refresh_header_previews()
 
     def _open_mapping_dialog(self, job_name: str, index: int | None = None) -> None:
         dialog = tk.Toplevel(self.root)
@@ -328,21 +339,31 @@ class ComparisonToolApp:
         dialog.columnconfigure(1, weight=1)
         source_headers = self._load_headers_for_job(self._current_job_config(job_name), True)
         target_headers = self._load_headers_for_job(self._current_job_config(job_name), False)
-        current = self.job_mapping_models[job_name][index] if index is not None else {"name": "", "source": "", "target": ""}
+        current = self.job_mapping_models[job_name][index] if index is not None else {"name": "", "source": "", "target": "", "target_candidates": []}
         name_var = tk.StringVar(value=current.get("name", ""))
         source_var = tk.StringVar(value=current.get("source", ""))
         target_var = tk.StringVar(value=current.get("target", ""))
+        target_candidates_var = tk.StringVar(value="|".join(current.get("target_candidates", [])))
         ttk.Label(dialog, text="name").grid(row=0, column=0, sticky="w", padx=8, pady=8)
         ttk.Entry(dialog, textvariable=name_var).grid(row=0, column=1, sticky="ew", padx=8, pady=8)
         ttk.Label(dialog, text="source").grid(row=1, column=0, sticky="w", padx=8, pady=8)
         ttk.Combobox(dialog, textvariable=source_var, values=source_headers, width=50).grid(row=1, column=1, sticky="ew", padx=8, pady=8)
         ttk.Label(dialog, text="target").grid(row=2, column=0, sticky="w", padx=8, pady=8)
         ttk.Combobox(dialog, textvariable=target_var, values=target_headers, width=50).grid(row=2, column=1, sticky="ew", padx=8, pady=8)
+        ttk.Label(dialog, text="target_candidates").grid(row=3, column=0, sticky="w", padx=8, pady=8)
+        ttk.Entry(dialog, textvariable=target_candidates_var).grid(row=3, column=1, sticky="ew", padx=8, pady=8)
+        ttk.Label(dialog, text="候補は | 区切り").grid(row=4, column=1, sticky="w", padx=8)
 
         def save_mapping() -> None:
-            item = {"name": name_var.get().strip(), "source": source_var.get().strip(), "target": target_var.get().strip()}
-            if not item["name"] or not item["source"] or not item["target"]:
-                messagebox.showinfo("確認", "name, source, target を入力してください。")
+            item = {"name": name_var.get().strip(), "source": source_var.get().strip()}
+            target = target_var.get().strip()
+            target_candidates = [value.strip() for value in target_candidates_var.get().split("|") if value.strip()]
+            if target:
+                item["target"] = target
+            if target_candidates:
+                item["target_candidates"] = target_candidates
+            if not item["name"] or not item["source"] or (not item.get("target") and not item.get("target_candidates")):
+                messagebox.showinfo("確認", "name, source と target または target_candidates を入力してください。")
                 return
             if index is None:
                 self.job_mapping_models[job_name].append(item)
@@ -352,7 +373,7 @@ class ComparisonToolApp:
             dialog.destroy()
 
         button_frame = ttk.Frame(dialog)
-        button_frame.grid(row=3, column=0, columnspan=2, sticky="e", padx=8, pady=8)
+        button_frame.grid(row=5, column=0, columnspan=2, sticky="e", padx=8, pady=8)
         ttk.Button(button_frame, text="保存", command=save_mapping).grid(row=0, column=0, padx=4)
         ttk.Button(button_frame, text="閉じる", command=dialog.destroy).grid(row=0, column=1, padx=4)
 
@@ -381,7 +402,24 @@ class ComparisonToolApp:
         tree = self.job_mapping_views[job_name]
         tree.delete(*tree.get_children())
         for index, item in enumerate(self.job_mapping_models[job_name]):
-            tree.insert("", "end", iid=str(index), values=(item.get("name", ""), item.get("source", ""), item.get("target", "")))
+            tree.insert(
+                "",
+                "end",
+                iid=str(index),
+                values=(
+                    item.get("name", ""),
+                    item.get("source", ""),
+                    item.get("target", ""),
+                    "|".join(item.get("target_candidates", [])),
+                ),
+            )
+
+    def _load_document_default_mappings(self) -> None:
+        from attribute_comparison_checker.cli import DEFAULT_DOCUMENT_MAPPINGS
+
+        self.job_mapping_models["document"] = [dict(item) for item in DEFAULT_DOCUMENT_MAPPINGS]
+        self._refresh_mapping_view("document")
+        self.status_var.set("Document legacy既定マッピングを読込")
 
     def _current_job_config(self, job_name: str) -> dict:
         self._apply_form_to_config()
@@ -398,6 +436,13 @@ class ComparisonToolApp:
 
     def _threadsafe_log(self, message: str) -> None:
         self.root.after(0, lambda: self._append_log(message))
+
+    def clear_log(self) -> None:
+        if self.log_widget is None:
+            return
+        self.log_widget.configure(state="normal")
+        self.log_widget.delete("1.0", "end")
+        self.log_widget.configure(state="disabled")
 
     @staticmethod
     def _set_text_lines(widget: tk.Text, values: list[str]) -> None:

@@ -14,10 +14,9 @@ from attribute_comparison_checker.cli import (
 from attribute_comparison_checker.content_compare import run_content_compare
 from attribute_comparison_checker.gui import ComparisonToolApp
 from attribute_comparison_checker.idcorr_loader import load_idcorr
-from attribute_comparison_checker.models import IdCorrConfig, JobConfig, MultiValueNormalizeConfig
+from attribute_comparison_checker.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord
 from attribute_comparison_checker.normalizer import normalize_output_value
 from attribute_comparison_checker.result_writer import write_job_outputs
-from attribute_comparison_checker.models import JobArtifacts, ResultRecord
 from attribute_comparison_checker.standard_compare import run_standard_compare
 from attribute_comparison_checker.vd_structure_compare import run_vd_structure_compare
 
@@ -28,6 +27,11 @@ class ComparerTests(unittest.TestCase):
             path = Path(tmp) / "sample.csv"
             path.write_text("col1,col2,col3\n1,2,3\n", encoding="utf-8")
             self.assertEqual(["col1", "col2", "col3"], ComparisonToolApp._read_csv_headers(path))
+
+    def test_document_default_mappings_include_target_candidates(self) -> None:
+        legacy_mapping = next(item for item in DEFAULT_DOCUMENT_MAPPINGS if item["name"] == "legacy_object_id")
+        self.assertIn("att_legacy_object_id", legacy_mapping["target_candidates"])
+        self.assertIn("att_legacy_object_id_2026", legacy_mapping["target_candidates"])
 
     def test_standard_compare_handles_multi_value_match(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -83,6 +87,28 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual("A,B", rows[0]["source_title"])
             self.assertEqual("line1\\nline2", rows[0]["source_memo"])
             self.assertEqual("", rows[0]["source_date_attr"])
+
+    def test_error_writer_expands_structured_detail_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output_dir = Path(tmp)
+            artifacts = JobArtifacts(
+                errors=[
+                    ErrorRecord(
+                        job_name="test",
+                        error_code="ATTRIBUTE_COLUMN_MISSING",
+                        message="missing",
+                        source_id="src1",
+                        target_id="tgt1",
+                        details={"attribute": "legacy_object_id", "source_column": "r_object_id", "target_column": "att_legacy_object_id_2026"},
+                    )
+                ]
+            )
+            write_job_outputs(output_dir, "sample", artifacts, "all")
+            with (output_dir / "sample" / "sample_error.csv").open("r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual("legacy_object_id", rows[0]["detail_attribute"])
+            self.assertEqual("r_object_id", rows[0]["detail_source_column"])
+            self.assertEqual("att_legacy_object_id_2026", rows[0]["detail_target_column"])
 
     def test_normalize_output_value_handles_nullish_date(self) -> None:
         self.assertEqual("", normalize_output_value("01/01/0001 00:00:00"))
