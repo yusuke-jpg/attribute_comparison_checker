@@ -23,6 +23,11 @@ DEFAULT_DOCUMENT_EXCLUDES = [
     "i_folder_id", "i_contents_id", "i_cabinet_id", "i_antecedent_id", "i_chronicle_id", "r_policy_id", "r_alias_set_id", "i_retainer_id",
 ]
 
+DEFAULT_FOLDER_LIKE_EXCLUDES = [
+    "r_object_id", "r_creation_date", "r_modify_date", "r_access_date", "r_lock_owner", "r_lock_date", "r_lock_machine", "i_vstamp",
+    "i_folder_id", "i_contents_id", "i_cabinet_id", "i_antecedent_id", "i_chronicle_id", "r_policy_id", "r_alias_set_id", "i_retainer_id",
+]
+
 DEFAULT_MULTI_VALUE_ATTRIBUTES = [
     "r_version_label", "authors", "keywords", "r_composite_id", "r_composite_label", "r_component_label", "r_order_no", "r_aspect_name",
     "a_effective_date", "a_effective_flag", "a_effective_label", "a_expiration_date", "a_extended_properties", "a_publish_formats",
@@ -48,6 +53,7 @@ def _run_job(root_dir: Path, job, idcorr, normalize_config):
     if job.type == "document":
         return _run_document_job(root_dir, job, idcorr, normalize_config)
     if job.type in {"cabinet", "folder"}:
+        job.exclude_attributes = list(dict.fromkeys([*DEFAULT_FOLDER_LIKE_EXCLUDES, *job.exclude_attributes]))
         return run_standard_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
     if job.type == "content":
         return run_content_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)

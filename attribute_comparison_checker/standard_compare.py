@@ -5,48 +5,47 @@ from pathlib import Path
 from attribute_comparison_checker.csv_loader import load_csv_into_duckdb, load_duckdb_rows
 from attribute_comparison_checker.duckdb_loader import create_connection, fetch_column_names, quote_identifier
 from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord
-from attribute_comparison_checker.normalizer import values_equal
+from attribute_comparison_checker.normalizer import normalize_scalar, values_equal
 
 
 def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, idcorr: IdCorrMaps, normalize_config) -> JobArtifacts:
     artifacts = JobArtifacts()
     connection = create_connection()
-    load_csv_into_duckdb(connection, "source_csv", source_path)
-    load_csv_into_duckdb(connection, "target_csv", target_path)
-    source_rows = load_duckdb_rows(connection, "select * from source_csv")
-    target_rows = load_duckdb_rows(connection, "select * from target_csv")
-    source_index = {row.get("r_object_id", ""): row for row in source_rows if row.get("r_object_id", "")}
-    target_index = {row.get("r_object_id", ""): row for row in target_rows if row.get("r_object_id", "")}
-    source_duplicates = _find_duplicates(connection, "source_csv", "r_object_id")
-    target_duplicates = _find_duplicates(connection, "target_csv", "r_object_id")
-    for duplicate_id in source_duplicates:
-        artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id))
-    for duplicate_id in target_duplicates:
-        artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_ID", "target CSVでIDが重複", target_id=duplicate_id))
-    id_type = "Revision" if job.type == "document" else "Folder"
-    mappings = idcorr.by_type.get(id_type, {})
-    compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"))
-    attributes = _resolve_attributes(job, compare_pairs)
-    for source_id, target_id in mappings.items():
-        source_row = source_index.get(source_id)
-        target_row = target_index.get(target_id)
-        if source_row is None:
-            artifacts.errors.append(ErrorRecord(job.name, "SOURCE_ID_NOT_FOUND", "idcorrの移行前IDがsource CSVに存在しない", source_id=source_id, target_id=target_id))
-            continue
-        if target_row is None:
-            artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=source_id, target_id=target_id))
-            continue
-        result = _compare_rows(job, source_id, target_id, source_row, target_row, attributes, normalize_config, artifacts)
-        artifacts.results.append(result)
-    mapped_targets = set(mappings.values())
-    mapped_sources = set(mappings.keys())
-    for source_id, row in source_index.items():
-        if source_id not in mapped_sources:
-            artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_id, "", row, {}, []))
-    for target_id, row in target_index.items():
-        if target_id not in mapped_targets:
-            artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, row, []))
-    connection.close()
+    try:
+        load_csv_into_duckdb(connection, "source_csv", source_path)
+        load_csv_into_duckdb(connection, "target_csv", target_path)
+        id_type = "Revision" if job.type == "document" else "Folder"
+        _register_idcorr_mapping(connection, idcorr, id_type)
+        _create_standard_match_tables(connection)
+        for duplicate_id in _find_duplicates(connection, "source_csv", "r_object_id"):
+            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id))
+        for duplicate_id in _find_duplicates(connection, "target_csv", "r_object_id"):
+            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_ID", "target CSVでIDが重複", target_id=duplicate_id))
+        for row in _find_missing_mapping_rows(connection, "source"):
+            artifacts.errors.append(ErrorRecord(job.name, "SOURCE_ID_NOT_FOUND", "idcorrの移行前IDがsource CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"]))
+        for row in _find_missing_mapping_rows(connection, "target"):
+            artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"]))
+        compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"))
+        attributes = _resolve_attributes(job, compare_pairs)
+        _create_standard_diff_table(connection, job, attributes)
+        matched_rows = load_duckdb_rows(connection, "select * from matched_pairs_with_diff")
+        source_only_rows = load_duckdb_rows(connection, "select * from source_only_rows")
+        target_only_rows = load_duckdb_rows(connection, "select * from target_only_rows")
+        for row in matched_rows:
+            source_id = row["source_id"]
+            target_id = row["target_id"]
+            source_row = _project_prefixed_row(row, "source_")
+            target_row = _project_prefixed_row(row, "target_")
+            result = _compare_rows(job, source_id, target_id, source_row, target_row, attributes, normalize_config, artifacts, row)
+            artifacts.results.append(result)
+        for row in source_only_rows:
+            source_id = row["source_id"]
+            artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_id, "", _project_prefixed_row(row, "source_"), {}, []))
+        for row in target_only_rows:
+            target_id = row["target_id"]
+            artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, _project_prefixed_row(row, "target_"), []))
+    finally:
+        connection.close()
     return artifacts
 
 
@@ -62,6 +61,129 @@ def _find_duplicates(connection, table_name: str, id_column: str) -> set[str]:
         """,
     )
     return {row["object_id"] for row in rows}
+
+
+def _register_idcorr_mapping(connection, idcorr: IdCorrMaps, id_type: str) -> None:
+    connection.execute("create or replace temp table active_idcorr (source_id varchar, target_id varchar)")
+    rows = [(source_id, target_id) for source_id, target_id in idcorr.by_type.get(id_type, {}).items()]
+    if rows:
+        connection.executemany("insert into active_idcorr values (?, ?)", rows)
+
+
+def _create_standard_match_tables(connection) -> None:
+    source_columns = fetch_column_names(connection, "source_csv")
+    target_columns = fetch_column_names(connection, "target_csv")
+    source_select = ", ".join(f's.{quote_identifier(column)} as source_{column}' for column in source_columns)
+    target_select = ", ".join(f't.{quote_identifier(column)} as target_{column}' for column in target_columns)
+    connection.execute(
+        f"""
+        create or replace temp table matched_pairs as
+        select
+            a.source_id,
+            a.target_id,
+            {source_select},
+            {target_select}
+        from active_idcorr a
+        inner join source_csv s on s.r_object_id = a.source_id
+        inner join target_csv t on t.r_object_id = a.target_id
+        """
+    )
+    connection.execute(
+        f"""
+        create or replace temp table source_only_rows as
+        select
+            s.r_object_id as source_id,
+            {source_select}
+        from source_csv s
+        left join active_idcorr a on a.source_id = s.r_object_id
+        where a.source_id is null
+        """
+    )
+    connection.execute(
+        f"""
+        create or replace temp table target_only_rows as
+        select
+            t.r_object_id as target_id,
+            {target_select}
+        from target_csv t
+        left join active_idcorr a on a.target_id = t.r_object_id
+        where a.target_id is null
+        """
+    )
+
+
+def _find_missing_mapping_rows(connection, side: str) -> list[dict[str, str]]:
+    if side == "source":
+        query = """
+        select a.source_id, a.target_id
+        from active_idcorr a
+        left join source_csv s on s.r_object_id = a.source_id
+        where s.r_object_id is null
+        """
+    else:
+        query = """
+        select a.source_id, a.target_id
+        from active_idcorr a
+        left join target_csv t on t.r_object_id = a.target_id
+        where t.r_object_id is null
+        """
+    return load_duckdb_rows(connection, query)
+
+
+def _project_prefixed_row(row: dict[str, str], prefix: str) -> dict[str, str]:
+    return {key[len(prefix):]: value for key, value in row.items() if key.startswith(prefix)}
+
+
+def _create_standard_diff_table(connection, job: JobConfig, attributes: dict[str, tuple[str, str]]) -> None:
+    multi_value_set = set(job.multi_value_attributes)
+    diff_expressions: list[str] = []
+    diff_name_expressions: list[str] = []
+    for logical_name, (source_attr, target_attr) in attributes.items():
+        if _is_multi_value(source_attr, multi_value_set) or _is_multi_value(target_attr, multi_value_set):
+            continue
+        alias = _diff_alias(logical_name)
+        diff_expressions.append(
+            f"""
+            case
+                when trim(coalesce({quote_identifier(f'source_{source_attr}')}, '')) = trim(coalesce({quote_identifier(f'target_{target_attr}')}, '')) then 0
+                else 1
+            end as {quote_identifier(alias)}
+            """
+        )
+        diff_name_expressions.append(f"case when {quote_identifier(alias)} = 1 then '{logical_name}' else null end")
+    if not diff_expressions:
+        connection.execute(
+            """
+            create or replace temp table matched_pairs_with_diff as
+            select *, 0 as sql_diff_attribute_count, '' as sql_diff_attributes
+            from matched_pairs
+            """
+        )
+        return
+    diff_sql = ",\n".join(diff_expressions)
+    count_sql = " + ".join(quote_identifier(_diff_alias(name)) for name, pair in attributes.items() if not (_is_multi_value(pair[0], multi_value_set) or _is_multi_value(pair[1], multi_value_set)))
+    names_sql = ", ".join(diff_name_expressions)
+    connection.execute(
+        f"""
+        create or replace temp table matched_pairs_with_diff as
+        with diff_base as (
+            select
+                *,
+                {diff_sql}
+            from matched_pairs
+        )
+        select
+            *,
+            ({count_sql}) as sql_diff_attribute_count,
+            coalesce(array_to_string(list_filter([{names_sql}], item -> item is not null), '|'), '') as sql_diff_attributes
+        from diff_base
+        """
+    )
+
+
+def _diff_alias(logical_name: str) -> str:
+    sanitized = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in logical_name)
+    return f"diff_flag_{sanitized}"
 
 
 def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_columns: list[str]) -> dict[str, tuple[str, str]]:
@@ -89,11 +211,12 @@ def _resolve_attributes(job: JobConfig, compare_pairs: dict[str, tuple[str, str]
     return {name: pair for name, pair in compare_pairs.items() if name not in excluded and pair[0] not in excluded and pair[1] not in excluded}
 
 
-def _compare_rows(job, source_id, target_id, source_row, target_row, attributes, normalize_config, artifacts):
+def _compare_rows(job, source_id, target_id, source_row, target_row, attributes, normalize_config, artifacts, sql_row=None):
     diff_attributes: list[str] = []
     source_values: dict[str, str] = {}
     target_values: dict[str, str] = {}
     multi_value_set = set(job.multi_value_attributes)
+    sql_diff_attributes = set(filter(None, (sql_row or {}).get("sql_diff_attributes", "").split("|")))
     for logical_name, (source_attr, target_attr) in attributes.items():
         if source_attr not in source_row or target_attr not in target_row:
             artifacts.errors.append(ErrorRecord(job.name, "ATTRIBUTE_COLUMN_MISSING", "必要な属性列がCSVに存在しない", source_id=source_id, target_id=target_id, details={"attribute": logical_name}))
@@ -105,7 +228,11 @@ def _compare_rows(job, source_id, target_id, source_row, target_row, attributes,
         compare_type = "multi_value" if _is_multi_value(source_attr, multi_value_set) or _is_multi_value(target_attr, multi_value_set) else "normal"
         summary = artifacts.attribute_summary.setdefault(logical_name, AttributeSummaryRecord(logical_name, compare_type))
         summary.compared_count += 1
-        if not values_equal(left, right, compare_type == "multi_value", normalize_config):
+        if compare_type == "normal":
+            has_diff = logical_name in sql_diff_attributes or normalize_scalar(left) != normalize_scalar(right)
+        else:
+            has_diff = not values_equal(left, right, True, normalize_config)
+        if has_diff:
             diff_attributes.append(logical_name)
             summary.diff_count += 1
     result_type = "MATCH" if not diff_attributes else "DIFF"
