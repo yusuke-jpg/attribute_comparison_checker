@@ -11,6 +11,7 @@ from attribute_comparison_checker.cli import (
     DEFAULT_MULTI_VALUE_ATTRIBUTES,
 )
 from attribute_comparison_checker.content_compare import run_content_compare
+from attribute_comparison_checker.gui import ComparisonToolApp
 from attribute_comparison_checker.idcorr_loader import load_idcorr
 from attribute_comparison_checker.models import IdCorrConfig, JobConfig, MultiValueNormalizeConfig
 from attribute_comparison_checker.standard_compare import run_standard_compare
@@ -18,6 +19,12 @@ from attribute_comparison_checker.vd_structure_compare import run_vd_structure_c
 
 
 class ComparerTests(unittest.TestCase):
+    def test_gui_header_reader_returns_csv_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sample.csv"
+            path.write_text("col1,col2,col3\n1,2,3\n", encoding="utf-8")
+            self.assertEqual(["col1", "col2", "col3"], ComparisonToolApp._read_csv_headers(path))
+
     def test_standard_compare_handles_multi_value_match(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -114,9 +121,9 @@ class ComparerTests(unittest.TestCase):
             idcorr_path = root / "idcorr.csv"
             source_path = root / "source_folder.csv"
             target_path = root / "target_folder.csv"
-            idcorr_path.write_text("Folder,SRC_FOLDER_1,TGT_FOLDER_1\n", encoding="utf-8")
-            source_path.write_text("r_object_id,object_name\nSRC_FOLDER_1,Folder A\n", encoding="utf-8")
-            target_path.write_text("r_object_id,object_name\nTGT_FOLDER_1,Folder A\n", encoding="utf-8")
+            idcorr_path.write_text("Folder,0b_source,0b_target\n", encoding="utf-8")
+            source_path.write_text("r_object_id,object_name\n0b_source,Folder A\n", encoding="utf-8")
+            target_path.write_text("r_object_id,object_name\n0b_target,Folder A\n", encoding="utf-8")
             job = JobConfig(name="folder", type="folder")
             job.exclude_attributes = list(DEFAULT_FOLDER_LIKE_EXCLUDES)
             artifacts = run_standard_compare(
@@ -127,6 +134,58 @@ class ComparerTests(unittest.TestCase):
                 MultiValueNormalizeConfig(),
             )
             self.assertEqual("MATCH", artifacts.results[0].result_type)
+
+    def test_cabinet_filters_folder_idcorr_by_0c_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source_cabinet.csv"
+            target_path = root / "target_cabinet.csv"
+            idcorr_path.write_text(
+                "Folder,0c_source,0c_target\n"
+                "Folder,0b_source,0b_target\n",
+                encoding="utf-8",
+            )
+            source_path.write_text("r_object_id,object_name\n0c_source,Cabinet A\n", encoding="utf-8")
+            target_path.write_text("r_object_id,object_name\n0c_target,Cabinet A\n", encoding="utf-8")
+            job = JobConfig(name="cabinet", type="cabinet")
+            job.exclude_attributes = list(DEFAULT_FOLDER_LIKE_EXCLUDES)
+            artifacts = run_standard_compare(
+                job,
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(1, len(artifacts.results))
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual(0, len(artifacts.errors))
+
+    def test_folder_filters_folder_idcorr_by_0b_prefix(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source_folder.csv"
+            target_path = root / "target_folder.csv"
+            idcorr_path.write_text(
+                "Folder,0c_source,0c_target\n"
+                "Folder,0b_source,0b_target\n",
+                encoding="utf-8",
+            )
+            source_path.write_text("r_object_id,object_name\n0b_source,Folder A\n", encoding="utf-8")
+            target_path.write_text("r_object_id,object_name\n0b_target,Folder A\n", encoding="utf-8")
+            job = JobConfig(name="folder", type="folder")
+            job.exclude_attributes = list(DEFAULT_FOLDER_LIKE_EXCLUDES)
+            artifacts = run_standard_compare(
+                job,
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(1, len(artifacts.results))
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual(0, len(artifacts.errors))
 
 
 if __name__ == "__main__":

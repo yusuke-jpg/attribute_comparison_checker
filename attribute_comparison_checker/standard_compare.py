@@ -15,7 +15,7 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
         load_csv_into_duckdb(connection, "source_csv", source_path)
         load_csv_into_duckdb(connection, "target_csv", target_path)
         id_type = "Revision" if job.type == "document" else "Folder"
-        _register_idcorr_mapping(connection, idcorr, id_type)
+        _register_idcorr_mapping(connection, idcorr, id_type, job.type)
         _create_standard_match_tables(connection)
         for duplicate_id in _find_duplicates(connection, "source_csv", "r_object_id"):
             artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id))
@@ -63,9 +63,14 @@ def _find_duplicates(connection, table_name: str, id_column: str) -> set[str]:
     return {row["object_id"] for row in rows}
 
 
-def _register_idcorr_mapping(connection, idcorr: IdCorrMaps, id_type: str) -> None:
+def _register_idcorr_mapping(connection, idcorr: IdCorrMaps, id_type: str, job_type: str) -> None:
     connection.execute("create or replace temp table active_idcorr (source_id varchar, target_id varchar)")
     rows = [(source_id, target_id) for source_id, target_id in idcorr.by_type.get(id_type, {}).items()]
+    if id_type == "Folder":
+        if job_type == "cabinet":
+            rows = [(source_id, target_id) for source_id, target_id in rows if source_id.lower().startswith("0c") and target_id.lower().startswith("0c")]
+        elif job_type == "folder":
+            rows = [(source_id, target_id) for source_id, target_id in rows if source_id.lower().startswith("0b") and target_id.lower().startswith("0b")]
     if rows:
         connection.executemany("insert into active_idcorr values (?, ?)", rows)
 
@@ -217,7 +222,9 @@ def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_colum
     for mapping in job.attribute_mappings:
         name = mapping.get("name") or mapping.get("logical_name") or mapping.get("source") or mapping.get("target")
         source_attr = mapping["source"]
-        target_attr = mapping["target"]
+        target_attr = _resolve_candidate_column(mapping, "target", target_cols)
+        if target_attr is None:
+            continue
         mapping_pairs[name] = (source_attr, target_attr)
         mapped_source_cols.add(source_attr)
         mapped_target_cols.add(target_attr)
@@ -231,6 +238,17 @@ def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_colum
 def _resolve_attributes(job: JobConfig, compare_pairs: dict[str, tuple[str, str]]):
     excluded = set(job.exclude_attributes)
     return {name: pair for name, pair in compare_pairs.items() if name not in excluded and pair[0] not in excluded and pair[1] not in excluded}
+
+
+def _resolve_candidate_column(mapping: dict[str, str], side: str, available_columns: set[str]) -> str | None:
+    direct = mapping.get(side)
+    if direct:
+        return direct
+    candidates = mapping.get(f"{side}_candidates", [])
+    for candidate in candidates:
+        if candidate in available_columns:
+            return candidate
+    return None
 
 
 def _compare_rows(job, source_id, target_id, source_row, target_row, attributes, normalize_config, artifacts, sql_row=None):
