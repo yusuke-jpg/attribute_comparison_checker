@@ -40,10 +40,10 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
             artifacts.results.append(result)
         for row in source_only_rows:
             source_id = row["source_id"]
-            artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_id, "", _project_prefixed_row(row, "source_"), {}, []))
+            artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_id, "", _select_output_values(_project_prefixed_row(row, "source_"), attributes, 0), {}, []))
         for row in target_only_rows:
             target_id = row["target_id"]
-            artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, _project_prefixed_row(row, "target_"), []))
+            artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, _select_output_values(_project_prefixed_row(row, "target_"), attributes, 1), []))
     finally:
         connection.close()
     return artifacts
@@ -149,8 +149,8 @@ def _create_standard_diff_table(connection, job: JobConfig, attributes: dict[str
             left_expr = _multi_value_compare_expression(f"source_{source_attr}")
             right_expr = _multi_value_compare_expression(f"target_{target_attr}")
         else:
-            left_expr = f"trim(coalesce({quote_identifier(f'source_{source_attr}')}, ''))"
-            right_expr = f"trim(coalesce({quote_identifier(f'target_{target_attr}')}, ''))"
+            left_expr = _sql_normalize_scalar_expression(f"source_{source_attr}")
+            right_expr = _sql_normalize_scalar_expression(f"target_{target_attr}")
         diff_expressions.append(
             f"""
             case
@@ -211,6 +211,26 @@ def _multi_value_compare_expression(column_name: str) -> str:
         "''"
         ")"
     )
+
+
+def _sql_normalize_scalar_expression(column_name: str) -> str:
+    quoted = quote_identifier(column_name)
+    return (
+        "case "
+        f"when lower(trim(coalesce({quoted}, ''))) = 'null' then '' "
+        f"when trim(coalesce({quoted}, '')) in ('01/01/0001 00:00:00', '0001-01-01 00:00:00', '01/01/1753 00:00:00', '1753-01-01 00:00:00') then '' "
+        f"else trim(coalesce({quoted}, '')) "
+        "end"
+    )
+    
+
+def _select_output_values(row: dict[str, str], attributes: dict[str, tuple[str, str]], pair_index: int) -> dict[str, str]:
+    output_values: dict[str, str] = {}
+    for logical_name, pair in attributes.items():
+        attr_name = pair[pair_index]
+        if attr_name in row:
+            output_values[logical_name] = row[attr_name]
+    return output_values
 
 
 def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_columns: list[str]) -> dict[str, tuple[str, str]]:

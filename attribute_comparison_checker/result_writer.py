@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 
 from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, JobArtifacts, ResultRecord
+from attribute_comparison_checker.normalizer import normalize_output_value
 
 
 def write_job_outputs(base_dir: Path, job_name: str, artifacts: JobArtifacts, display_mode: str) -> None:
@@ -36,37 +37,37 @@ def _write_results(path: Path, records: list[ResultRecord]) -> None:
         header.append(f"source_{attr}")
         header.append(f"target_{attr}")
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=header)
+        writer = csv.DictWriter(handle, fieldnames=header, quoting=csv.QUOTE_ALL)
         writer.writeheader()
         for record in records:
             row = {
-                "job_name": record.job_name,
-                "result_type": record.result_type,
-                "source_id": record.source_id,
-                "target_id": record.target_id,
+                "job_name": normalize_output_value(record.job_name),
+                "result_type": normalize_output_value(record.result_type),
+                "source_id": normalize_output_value(record.source_id),
+                "target_id": normalize_output_value(record.target_id),
                 "diff_attribute_count": len(record.diff_attributes),
-                "diff_attributes": "|".join(record.diff_attributes),
+                "diff_attributes": normalize_output_value("|".join(record.diff_attributes)),
             }
             for attr in attributes:
-                row[f"source_{attr}"] = record.source_values.get(attr, "")
-                row[f"target_{attr}"] = record.target_values.get(attr, "")
+                row[f"source_{attr}"] = normalize_output_value(record.source_values.get(attr, ""))
+                row[f"target_{attr}"] = normalize_output_value(record.target_values.get(attr, ""))
             writer.writerow(row)
 
 
 def _write_errors(path: Path, records: list[ErrorRecord]) -> None:
     header = ["job_name", "error_code", "message", "source_id", "target_id", "details"]
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=header)
+        writer = csv.DictWriter(handle, fieldnames=header, quoting=csv.QUOTE_ALL)
         writer.writeheader()
         for record in records:
             writer.writerow(
                 {
-                    "job_name": record.job_name,
-                    "error_code": record.error_code,
-                    "message": record.message,
-                    "source_id": record.source_id,
-                    "target_id": record.target_id,
-                    "details": "|".join(f"{k}={v}" for k, v in sorted(record.details.items())),
+                    "job_name": normalize_output_value(record.job_name),
+                    "error_code": normalize_output_value(record.error_code),
+                    "message": normalize_output_value(record.message),
+                    "source_id": normalize_output_value(record.source_id),
+                    "target_id": normalize_output_value(record.target_id),
+                    "details": normalize_output_value("|".join(f"{k}={v}" for k, v in sorted(record.details.items()))),
                 }
             )
 
@@ -82,7 +83,7 @@ def _write_summary(path: Path, artifacts: JobArtifacts) -> None:
         if key in counts:
             counts[key] += 1
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(counts))
+        writer = csv.DictWriter(handle, fieldnames=list(counts), quoting=csv.QUOTE_ALL)
         writer.writeheader()
         writer.writerow(counts)
 
@@ -90,15 +91,15 @@ def _write_summary(path: Path, artifacts: JobArtifacts) -> None:
 def _write_attribute_summary(path: Path, records: dict[str, AttributeSummaryRecord]) -> None:
     header = ["attribute_name", "compare_type", "compared_count", "diff_count", "diff_rate"]
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=header)
+        writer = csv.DictWriter(handle, fieldnames=header, quoting=csv.QUOTE_ALL)
         writer.writeheader()
         for record in sorted(records.values(), key=lambda item: item.attribute_name):
             compared = record.compared_count or 0
             diff_rate = (record.diff_count / compared) if compared else 0
             writer.writerow(
                 {
-                    "attribute_name": record.attribute_name,
-                    "compare_type": record.compare_type,
+                    "attribute_name": normalize_output_value(record.attribute_name),
+                    "compare_type": normalize_output_value(record.compare_type),
                     "compared_count": compared,
                     "diff_count": record.diff_count,
                     "diff_rate": f"{diff_rate:.6f}",

@@ -13,20 +13,20 @@ from attribute_comparison_checker.vd_structure_compare import run_vd_structure_c
 
 
 DEFAULT_DOCUMENT_MAPPINGS = [
-    {"name": "legacy_object_id", "source": "r_object_id", "target": "att_legacy_object_id_2026"},
-    {"name": "legacy_modify_date", "source": "r_modify_date", "target": "att_legacy_modify_date_2026"},
-    {"name": "legacy_create_date", "source": "r_creation_date", "target": "att_legacy_create_date_2026"},
-    {"name": "legacy_modifier", "source": "r_modifier", "target": "att_legacy_modifier_2026"},
+    {"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id", "att_legacy_object_id_2026"]},
+    {"name": "legacy_modify_date", "source": "r_modify_date", "target_candidates": ["att_legacy_modify_date", "att_legacy_modify_date_2026"]},
+    {"name": "legacy_create_date", "source": "r_creation_date", "target_candidates": ["att_legacy_creation_date", "att_legacy_create_date_2026"]},
+    {"name": "legacy_modifier", "source": "r_modifier", "target_candidates": ["att_legacy_modifier", "att_legacy_modifier_2026"]},
 ]
 
 DEFAULT_DOCUMENT_EXCLUDES = [
     "r_creation_date", "r_modify_date", "r_access_date", "r_lock_owner", "r_lock_date", "r_lock_machine", "i_is_deleted", "i_vstamp",
-    "i_folder_id", "i_contents_id", "i_cabinet_id", "i_antecedent_id", "i_chronicle_id", "r_policy_id", "r_alias_set_id", "i_retainer_id",
+    "i_folder_id", "i_contents_id", "i_cabinet_id", "i_antecedent_id", "i_chronicle_id", "r_policy_id", "r_alias_set_id", "i_retainer_id", "i_ancestor_id", "r_aspect_name",
 ]
 
 DEFAULT_FOLDER_LIKE_EXCLUDES = [
     "r_object_id", "r_creation_date", "r_modify_date", "r_access_date", "r_lock_owner", "r_lock_date", "r_lock_machine", "i_vstamp",
-    "i_folder_id", "i_contents_id", "i_cabinet_id", "i_antecedent_id", "i_chronicle_id", "r_policy_id", "r_alias_set_id", "i_retainer_id",
+    "i_folder_id", "i_contents_id", "i_cabinet_id", "i_antecedent_id", "i_chronicle_id", "r_policy_id", "r_alias_set_id", "i_retainer_id", "i_ancestor_id", "r_aspect_name",
 ]
 
 DEFAULT_MULTI_VALUE_ATTRIBUTES = [
@@ -43,6 +43,7 @@ DEFAULT_DOCUMENT_OPTIONS = {
 
 DEFAULT_FOLDER_LIKE_OPTIONS = {
     "exclude_attributes": DEFAULT_FOLDER_LIKE_EXCLUDES,
+    "multi_value_attributes": DEFAULT_MULTI_VALUE_ATTRIBUTES,
 }
 
 

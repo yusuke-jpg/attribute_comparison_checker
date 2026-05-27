@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +15,9 @@ from attribute_comparison_checker.content_compare import run_content_compare
 from attribute_comparison_checker.gui import ComparisonToolApp
 from attribute_comparison_checker.idcorr_loader import load_idcorr
 from attribute_comparison_checker.models import IdCorrConfig, JobConfig, MultiValueNormalizeConfig
+from attribute_comparison_checker.normalizer import normalize_output_value
+from attribute_comparison_checker.result_writer import write_job_outputs
+from attribute_comparison_checker.models import JobArtifacts, ResultRecord
 from attribute_comparison_checker.standard_compare import run_standard_compare
 from attribute_comparison_checker.vd_structure_compare import run_vd_structure_compare
 
@@ -56,6 +60,33 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual(1, len(artifacts.results))
             self.assertEqual("MATCH", artifacts.results[0].result_type)
             self.assertEqual([], artifacts.results[0].diff_attributes)
+
+    def test_result_writer_normalizes_newlines_and_null_dates(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output_dir = Path(tmp)
+            artifacts = JobArtifacts(
+                results=[
+                    ResultRecord(
+                        job_name="test",
+                        result_type="DIFF",
+                        source_id="1",
+                        target_id="2",
+                        source_values={"title": "A,B", "memo": "line1\nline2", "date_attr": "01/01/1753 00:00:00"},
+                        target_values={"title": "A,B", "memo": "line1\r\nline2", "date_attr": ""},
+                        diff_attributes=["memo"],
+                    )
+                ]
+            )
+            write_job_outputs(output_dir, "sample", artifacts, "all")
+            with (output_dir / "sample" / "sample_result.csv").open("r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual("A,B", rows[0]["source_title"])
+            self.assertEqual("line1\\nline2", rows[0]["source_memo"])
+            self.assertEqual("", rows[0]["source_date_attr"])
+
+    def test_normalize_output_value_handles_nullish_date(self) -> None:
+        self.assertEqual("", normalize_output_value("01/01/0001 00:00:00"))
+        self.assertEqual("", normalize_output_value("1753-01-01 00:00:00"))
 
     def test_content_compare_expands_parent_ids(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
