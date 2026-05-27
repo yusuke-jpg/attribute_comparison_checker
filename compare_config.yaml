@@ -7,6 +7,22 @@ global:
       delimiter: "|"
       sort_items: true
       keep_duplicate_count: true
+  defaults:
+    document:
+      exclude_attributes:
+        - i_contents_id
+      multi_value_attributes:
+        - authors
+      attribute_mappings:
+        - name: legacy_object_id
+          source: r_object_id
+          target: att_legacy_object_id_2026
+    cabinet:
+      exclude_attributes:
+        - r_object_id
+    folder:
+      exclude_attributes:
+        - r_object_id
 output:
   base_dir: ./output
   display_mode: diff_only
@@ -16,6 +32,10 @@ comparison_jobs:
     enabled: true
     source_dir: ./input/document/source
     target_dir: ./input/document/target
+    exclude_attributes:
+      - custom_runtime_attr
+    multi_value_attributes:
+      - att_link_custom_*
   - name: content
     type: content
     enabled: true

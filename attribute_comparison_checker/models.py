@@ -51,6 +51,7 @@ class AppConfig:
     output: OutputConfig
     comparison_jobs: list[JobConfig]
     root_dir: Path
+    defaults_by_job_type: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -94,4 +95,3 @@ class JobArtifacts:
     results: list[ResultRecord] = field(default_factory=list)
     errors: list[ErrorRecord] = field(default_factory=list)
     attribute_summary: dict[str, AttributeSummaryRecord] = field(default_factory=dict)
-

@@ -21,6 +21,7 @@ def load_config(config_path: str | Path) -> AppConfig:
     idcorr_data = data.get("idcorr", {})
     global_data = data.get("global", {})
     normalize_data = global_data.get("normalize", {}).get("multi_value", {})
+    defaults_by_job_type = global_data.get("defaults", {}) or {}
     output_data = data.get("output", {})
     jobs = [_build_job(job) for job in data.get("comparison_jobs", [])]
     return AppConfig(
@@ -41,6 +42,7 @@ def load_config(config_path: str | Path) -> AppConfig:
         ),
         comparison_jobs=jobs,
         root_dir=root_dir,
+        defaults_by_job_type=defaults_by_job_type,
     )
 
 

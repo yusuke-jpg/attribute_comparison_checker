@@ -30,6 +30,7 @@ python main.py -c compare_config.yaml
 
 ## 補足
 
-- 現在の実装は標準ライブラリ中心です。
-- `requirements.txt` には設計書上の想定依存関係を記載しています。
-- DuckDB への本格移行は `csv_loader.py` と比較モジュールの内部処理を差し替える形で進められます。
+- 現在は DuckDB と PyYAML を利用しています。
+- `compare_config.yaml` ではジョブごとに `exclude_attributes`、`multi_value_attributes`、`attribute_mappings` を上書きできます。
+- Document / Cabinet / Folder は既定値を持ち、設定側の値を追加・上書きする形で反映します。
+- 実データを適用する際は、まず CSV ヘッダを確認して設定ファイル側の列定義を確定してください。

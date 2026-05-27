@@ -34,6 +34,16 @@ DEFAULT_MULTI_VALUE_ATTRIBUTES = [
     "att_indication", "att_study_phase", "att_dosage_form", "att_route", "att_species",
 ]
 
+DEFAULT_DOCUMENT_OPTIONS = {
+    "exclude_attributes": DEFAULT_DOCUMENT_EXCLUDES,
+    "multi_value_attributes": [*DEFAULT_MULTI_VALUE_ATTRIBUTES, "att_link_*"],
+    "attribute_mappings": DEFAULT_DOCUMENT_MAPPINGS,
+}
+
+DEFAULT_FOLDER_LIKE_OPTIONS = {
+    "exclude_attributes": DEFAULT_FOLDER_LIKE_EXCLUDES,
+}
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Attribute comparison tool")
@@ -44,16 +54,17 @@ def main() -> int:
     for job in config.comparison_jobs:
         if not job.enabled:
             continue
-        artifacts = _run_job(config.root_dir, job, idcorr, config.global_config.normalize)
+        artifacts = _run_job(config.root_dir, job, idcorr, config.global_config.normalize, config.defaults_by_job_type)
         write_job_outputs(config.output.base_dir, job.name, artifacts, config.output.display_mode)
     return 0
 
 
-def _run_job(root_dir: Path, job, idcorr, normalize_config):
+def _run_job(root_dir: Path, job, idcorr, normalize_config, defaults_by_job_type):
+    _merge_job_defaults(job, defaults_by_job_type.get(job.type, {}))
     if job.type == "document":
         return _run_document_job(root_dir, job, idcorr, normalize_config)
     if job.type in {"cabinet", "folder"}:
-        job.exclude_attributes = list(dict.fromkeys([*DEFAULT_FOLDER_LIKE_EXCLUDES, *job.exclude_attributes]))
+        _merge_job_defaults(job, DEFAULT_FOLDER_LIKE_OPTIONS)
         return run_standard_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
     if job.type == "content":
         return run_content_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
@@ -69,9 +80,7 @@ def _run_document_job(root_dir: Path, job, idcorr, normalize_config):
     target_dir = (root_dir / job.target_dir).resolve()
     artifacts = JobArtifacts()
     base_name = job.name
-    job.attribute_mappings = job.attribute_mappings or list(DEFAULT_DOCUMENT_MAPPINGS)
-    job.exclude_attributes = list(dict.fromkeys([*DEFAULT_DOCUMENT_EXCLUDES, *job.exclude_attributes]))
-    job.multi_value_attributes = list(dict.fromkeys([*DEFAULT_MULTI_VALUE_ATTRIBUTES, "att_link_*", *job.multi_value_attributes]))
+    _merge_job_defaults(job, DEFAULT_DOCUMENT_OPTIONS)
     for source_file in sorted(source_dir.glob("*.csv")):
         target_file = target_dir / source_file.name
         if not target_file.exists():
@@ -88,3 +97,25 @@ def _run_document_job(root_dir: Path, job, idcorr, normalize_config):
                 summary.diff_count += value.diff_count
     job.name = base_name
     return artifacts
+
+
+def _merge_job_defaults(job, defaults: dict) -> None:
+    if "exclude_attributes" in defaults:
+        job.exclude_attributes = list(dict.fromkeys([*defaults["exclude_attributes"], *job.exclude_attributes]))
+    if "multi_value_attributes" in defaults:
+        job.multi_value_attributes = list(dict.fromkeys([*defaults["multi_value_attributes"], *job.multi_value_attributes]))
+    if "attribute_mappings" in defaults:
+        if job.attribute_mappings:
+            merged = list(defaults["attribute_mappings"])
+            known_names = {
+                item.get("name") or item.get("logical_name") or item.get("source") or item.get("target")
+                for item in merged
+            }
+            for item in job.attribute_mappings:
+                name = item.get("name") or item.get("logical_name") or item.get("source") or item.get("target")
+                if name in known_names:
+                    merged = [existing for existing in merged if (existing.get("name") or existing.get("logical_name") or existing.get("source") or existing.get("target")) != name]
+                merged.append(item)
+            job.attribute_mappings = merged
+        else:
+            job.attribute_mappings = list(defaults["attribute_mappings"])

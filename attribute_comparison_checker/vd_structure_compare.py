@@ -5,7 +5,7 @@ from pathlib import Path
 from attribute_comparison_checker.csv_loader import load_csv_into_duckdb, load_duckdb_rows
 from attribute_comparison_checker.duckdb_loader import create_connection, fetch_column_names, quote_identifier
 from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord
-from attribute_comparison_checker.normalizer import values_equal
+from attribute_comparison_checker.normalizer import normalize_scalar, values_equal
 
 
 def run_vd_structure_compare(job: JobConfig, source_path: Path, target_path: Path, idcorr: IdCorrMaps, normalize_config) -> JobArtifacts:
@@ -27,14 +27,18 @@ def run_vd_structure_compare(job: JobConfig, source_path: Path, target_path: Pat
         target_columns = fetch_column_names(connection, "target_vd")
         excluded = {"r_object_id", "parent_id", "parent_name", "order_no"}
         attributes = sorted((set(source_columns) & set(target_columns)) - excluded)
+        _create_vd_diff_table(connection, [attr for attr in attributes if attr != "component_id"])
+        vd_diff_rows = load_duckdb_rows(connection, "select * from vd_matched_with_diff")
         all_keys = sorted(set(source_items) | set(target_items))
         for key in all_keys:
             source_item = source_items.get(key)
             target_item = target_items.get(key)
             if source_item and target_item:
+                sql_row = next((row for row in vd_diff_rows if (row["source_root_revision"], row.get("sort_seq", "")) == key), None)
                 diff_attributes = []
                 source_values = {}
                 target_values = {}
+                sql_diff_attributes = set(filter(None, (sql_row or {}).get("sql_diff_attributes", "").split("|")))
                 for attr in attributes:
                     left = source_item.get(attr, "")
                     right = target_item.get(attr, "")
@@ -54,7 +58,7 @@ def run_vd_structure_compare(job: JobConfig, source_path: Path, target_path: Pat
                         if source_item["mapped_component_id"] != right:
                             diff_attributes.append(attr)
                             summary.diff_count += 1
-                    elif not values_equal(left, right, False, normalize_config):
+                    elif attr in sql_diff_attributes or normalize_scalar(left) != normalize_scalar(right):
                         diff_attributes.append(attr)
                         summary.diff_count += 1
                 artifacts.results.append(ResultRecord(job.name, "MATCH" if not diff_attributes else "DIFF", source_item.get("component_id", ""), target_item.get("component_id", ""), source_values, target_values, diff_attributes))
@@ -181,3 +185,63 @@ def _load_vd_index(connection, table_name: str, root_column: str) -> dict[tuple[
         key = (row[root_column], row.get("sort_seq", ""))
         indexed[key] = row
     return indexed
+
+
+def _create_vd_diff_table(connection, attributes: list[str]) -> None:
+    if not attributes:
+        connection.execute(
+            """
+            create or replace temp table vd_matched_with_diff as
+            select
+                s.source_root_revision,
+                s.sort_seq,
+                0 as sql_diff_attribute_count,
+                '' as sql_diff_attributes
+            from source_vd_matched s
+            inner join target_vd_matched t
+                on t.source_root_revision = s.source_root_revision
+               and t.sort_seq = s.sort_seq
+            """
+        )
+        return
+    diff_expressions: list[str] = []
+    diff_names: list[str] = []
+    for attr in attributes:
+        alias = _diff_alias(attr)
+        diff_expressions.append(
+            f"""
+            case
+                when trim(coalesce(s.{quote_identifier(attr)}, '')) = trim(coalesce(t.{quote_identifier(attr)}, '')) then 0
+                else 1
+            end as {quote_identifier(alias)}
+            """
+        )
+        diff_names.append(f"case when {quote_identifier(alias)} = 1 then '{attr}' else null end")
+    diff_sql = ",\n".join(diff_expressions)
+    count_sql = " + ".join(quote_identifier(_diff_alias(attr)) for attr in attributes)
+    names_sql = ", ".join(diff_names)
+    connection.execute(
+        f"""
+        create or replace temp table vd_matched_with_diff as
+        with diff_base as (
+            select
+                s.source_root_revision,
+                s.sort_seq,
+                {diff_sql}
+            from source_vd_matched s
+            inner join target_vd_matched t
+                on t.source_root_revision = s.source_root_revision
+               and t.sort_seq = s.sort_seq
+        )
+        select
+            *,
+            ({count_sql}) as sql_diff_attribute_count,
+            coalesce(array_to_string(list_filter([{names_sql}], item -> item is not null), '|'), '') as sql_diff_attributes
+        from diff_base
+        """
+    )
+
+
+def _diff_alias(attribute_name: str) -> str:
+    sanitized = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in attribute_name)
+    return f"vd_diff_flag_{sanitized}"
