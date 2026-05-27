@@ -139,13 +139,17 @@ def _create_standard_diff_table(connection, job: JobConfig, attributes: dict[str
     diff_expressions: list[str] = []
     diff_name_expressions: list[str] = []
     for logical_name, (source_attr, target_attr) in attributes.items():
-        if _is_multi_value(source_attr, multi_value_set) or _is_multi_value(target_attr, multi_value_set):
-            continue
         alias = _diff_alias(logical_name)
+        if _is_multi_value(source_attr, multi_value_set) or _is_multi_value(target_attr, multi_value_set):
+            left_expr = _multi_value_compare_expression(f"source_{source_attr}")
+            right_expr = _multi_value_compare_expression(f"target_{target_attr}")
+        else:
+            left_expr = f"trim(coalesce({quote_identifier(f'source_{source_attr}')}, ''))"
+            right_expr = f"trim(coalesce({quote_identifier(f'target_{target_attr}')}, ''))"
         diff_expressions.append(
             f"""
             case
-                when trim(coalesce({quote_identifier(f'source_{source_attr}')}, '')) = trim(coalesce({quote_identifier(f'target_{target_attr}')}, '')) then 0
+                when {left_expr} = {right_expr} then 0
                 else 1
             end as {quote_identifier(alias)}
             """
@@ -161,7 +165,7 @@ def _create_standard_diff_table(connection, job: JobConfig, attributes: dict[str
         )
         return
     diff_sql = ",\n".join(diff_expressions)
-    count_sql = " + ".join(quote_identifier(_diff_alias(name)) for name, pair in attributes.items() if not (_is_multi_value(pair[0], multi_value_set) or _is_multi_value(pair[1], multi_value_set)))
+    count_sql = " + ".join(quote_identifier(_diff_alias(name)) for name in attributes)
     names_sql = ", ".join(diff_name_expressions)
     connection.execute(
         f"""
@@ -184,6 +188,24 @@ def _create_standard_diff_table(connection, job: JobConfig, attributes: dict[str
 def _diff_alias(logical_name: str) -> str:
     sanitized = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in logical_name)
     return f"diff_flag_{sanitized}"
+
+
+def _multi_value_compare_expression(column_name: str) -> str:
+    quoted = quote_identifier(column_name)
+    return (
+        "coalesce("
+        "array_to_string("
+        "list_sort("
+        "list_filter("
+        f"list_transform(string_split(coalesce({quoted}, ''), '|'), item -> trim(item)), "
+        "item -> item <> ''"
+        ")"
+        "), "
+        "'|'"
+        "), "
+        "''"
+        ")"
+    )
 
 
 def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_columns: list[str]) -> dict[str, tuple[str, str]]:
@@ -231,7 +253,7 @@ def _compare_rows(job, source_id, target_id, source_row, target_row, attributes,
         if compare_type == "normal":
             has_diff = logical_name in sql_diff_attributes or normalize_scalar(left) != normalize_scalar(right)
         else:
-            has_diff = not values_equal(left, right, True, normalize_config)
+            has_diff = logical_name in sql_diff_attributes or not values_equal(left, right, True, normalize_config)
         if has_diff:
             diff_attributes.append(logical_name)
             summary.diff_count += 1

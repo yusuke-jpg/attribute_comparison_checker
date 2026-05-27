@@ -17,7 +17,7 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
         _register_revision_mapping(connection, idcorr)
         _create_expanded_tables(connection)
         source_by_key = _load_content_index(connection, "source_content_expanded", "source_parent_id")
-        target_by_key = _load_content_index(connection, "target_content_expanded", "target_parent_id")
+        target_by_key = _load_content_index(connection, "target_content_expanded", "source_parent_id")
         for key in _find_duplicate_keys(connection, "source_content_expanded", "source_parent_id"):
             artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_CONTENT_KEY", "source側Content比較キーが重複", source_id=key[0], details={"rendition": key[1]}))
         for key in _find_duplicate_keys(connection, "target_content_expanded", "target_parent_id"):

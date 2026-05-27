@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from attribute_comparison_checker.cli import (
+    DEFAULT_DOCUMENT_EXCLUDES,
+    DEFAULT_DOCUMENT_MAPPINGS,
+    DEFAULT_FOLDER_LIKE_EXCLUDES,
+    DEFAULT_MULTI_VALUE_ATTRIBUTES,
+)
+from attribute_comparison_checker.content_compare import run_content_compare
+from attribute_comparison_checker.idcorr_loader import load_idcorr
+from attribute_comparison_checker.models import IdCorrConfig, JobConfig, MultiValueNormalizeConfig
+from attribute_comparison_checker.standard_compare import run_standard_compare
+from attribute_comparison_checker.vd_structure_compare import run_vd_structure_compare
+
+
+class ComparerTests(unittest.TestCase):
+    def test_standard_compare_handles_multi_value_match(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source.csv"
+            target_path = root / "target.csv"
+            idcorr_path.write_text("Revision,SRC_DOC_1,TGT_DOC_1\n", encoding="utf-8")
+            source_path.write_text(
+                "r_object_id,object_name,authors,keywords,r_modify_date,r_creation_date,r_modifier\n"
+                "SRC_DOC_1,Doc A,Alice|Bob,alpha|beta,2026-01-01,2025-12-31,user1\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "r_object_id,object_name,authors,keywords,att_legacy_object_id_2026,att_legacy_modify_date_2026,att_legacy_create_date_2026,att_legacy_modifier_2026\n"
+                "TGT_DOC_1,Doc A,Bob|Alice,beta|alpha,SRC_DOC_1,2026-01-01,2025-12-31,user1\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(name="document_test", type="document")
+            job.attribute_mappings = list(DEFAULT_DOCUMENT_MAPPINGS)
+            job.exclude_attributes = list(DEFAULT_DOCUMENT_EXCLUDES)
+            job.multi_value_attributes = list(DEFAULT_MULTI_VALUE_ATTRIBUTES) + ["att_link_*"]
+            artifacts = run_standard_compare(
+                job,
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(1, len(artifacts.results))
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual([], artifacts.results[0].diff_attributes)
+
+    def test_content_compare_expands_parent_ids(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source_content.csv"
+            target_path = root / "target_content.csv"
+            idcorr_path.write_text("Revision,SRC_DOC_1,TGT_DOC_1\n", encoding="utf-8")
+            source_path.write_text(
+                "r_object_id,parent_id,rendition,title\n"
+                "SRC_CNT_1,SRC_DOC_1|IGNORED,pdf,Content A\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "r_object_id,parent_id,rendition,title\n"
+                "TGT_CNT_1,TGT_DOC_1,pdf,Content A\n",
+                encoding="utf-8",
+            )
+            artifacts = run_content_compare(
+                JobConfig(name="content", type="content"),
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(1, len(artifacts.results))
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual(0, len(artifacts.errors))
+
+    def test_vd_structure_compare_matches_root_and_sort_seq(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source_vd.csv"
+            target_path = root / "target_vd.csv"
+            idcorr_path.write_text("Revision,SRC_DOC_1,TGT_DOC_1\n", encoding="utf-8")
+            source_path.write_text(
+                "parent_id,parent_name,component_id,component_name,r_object_id,version_label,order_no,use_node_ver_label,follow_assembly,copy_child\n"
+                "SRC_PARENT_1,Root VD,SRC_DOC_1,Root Doc,SRC_CONT_1,1.0,0,true,false,false\n"
+                "SRC_PARENT_1,Root VD,SRC_DOC_1,Root Doc,SRC_CONT_2,1.0,1,true,false,false\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "parent_id,parent_name,component_id,component_name,r_object_id,version_label,order_no,use_node_ver_label,follow_assembly,copy_child\n"
+                "TGT_PARENT_1,Root VD,TGT_DOC_1,Root Doc,TGT_CONT_1,1.0,0,true,false,false\n"
+                "TGT_PARENT_1,Root VD,TGT_DOC_1,Root Doc,TGT_CONT_2,1.0,1,true,false,false\n",
+                encoding="utf-8",
+            )
+            artifacts = run_vd_structure_compare(
+                JobConfig(name="vd_structure", type="vd_structure"),
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(2, len(artifacts.results))
+            self.assertTrue(all(result.result_type == "MATCH" for result in artifacts.results))
+            self.assertEqual(0, len(artifacts.errors))
+
+    def test_folder_like_excludes_object_id_from_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source_folder.csv"
+            target_path = root / "target_folder.csv"
+            idcorr_path.write_text("Folder,SRC_FOLDER_1,TGT_FOLDER_1\n", encoding="utf-8")
+            source_path.write_text("r_object_id,object_name\nSRC_FOLDER_1,Folder A\n", encoding="utf-8")
+            target_path.write_text("r_object_id,object_name\nTGT_FOLDER_1,Folder A\n", encoding="utf-8")
+            job = JobConfig(name="folder", type="folder")
+            job.exclude_attributes = list(DEFAULT_FOLDER_LIKE_EXCLUDES)
+            artifacts = run_standard_compare(
+                job,
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+
+
+if __name__ == "__main__":
+    unittest.main()
