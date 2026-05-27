@@ -1,17 +1,20 @@
 from __future__ import annotations
 
-from collections import defaultdict
 from pathlib import Path
 
-from attribute_comparison_checker.csv_loader import load_csv_rows
+from attribute_comparison_checker.csv_loader import load_csv_into_duckdb, load_duckdb_rows
+from attribute_comparison_checker.duckdb_loader import create_connection
 from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord
 from attribute_comparison_checker.normalizer import values_equal
 
 
 def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, idcorr: IdCorrMaps, normalize_config) -> JobArtifacts:
-    source_rows = load_csv_rows(source_path)
-    target_rows = load_csv_rows(target_path)
     artifacts = JobArtifacts()
+    connection = create_connection()
+    load_csv_into_duckdb(connection, "source_content", source_path)
+    load_csv_into_duckdb(connection, "target_content", target_path)
+    source_rows = load_duckdb_rows(connection, "select * from source_content")
+    target_rows = load_duckdb_rows(connection, "select * from target_content")
     revision_map = idcorr.by_type.get("Revision", {})
     source_by_key, source_duplicates = _expand_rows(source_rows, True, revision_map)
     target_by_key, target_duplicates = _expand_rows(target_rows, False, idcorr.reverse_by_type.get("Revision", {}))
@@ -50,6 +53,7 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
             artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_row["r_object_id"], "", source_row, {}, []))
         elif target_row:
             artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_row["r_object_id"], {}, target_row, []))
+    connection.close()
     return artifacts
 
 

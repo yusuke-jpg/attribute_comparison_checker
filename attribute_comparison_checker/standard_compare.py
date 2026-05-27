@@ -2,24 +2,30 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from attribute_comparison_checker.csv_loader import load_csv_rows
+from attribute_comparison_checker.csv_loader import load_csv_into_duckdb, load_duckdb_rows
+from attribute_comparison_checker.duckdb_loader import create_connection, fetch_column_names, quote_identifier
 from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord
 from attribute_comparison_checker.normalizer import values_equal
 
 
 def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, idcorr: IdCorrMaps, normalize_config) -> JobArtifacts:
-    source_rows = load_csv_rows(source_path)
-    target_rows = load_csv_rows(target_path)
     artifacts = JobArtifacts()
-    source_index, source_duplicates = _index_rows(source_rows, "r_object_id")
-    target_index, target_duplicates = _index_rows(target_rows, "r_object_id")
+    connection = create_connection()
+    load_csv_into_duckdb(connection, "source_csv", source_path)
+    load_csv_into_duckdb(connection, "target_csv", target_path)
+    source_rows = load_duckdb_rows(connection, "select * from source_csv")
+    target_rows = load_duckdb_rows(connection, "select * from target_csv")
+    source_index = {row.get("r_object_id", ""): row for row in source_rows if row.get("r_object_id", "")}
+    target_index = {row.get("r_object_id", ""): row for row in target_rows if row.get("r_object_id", "")}
+    source_duplicates = _find_duplicates(connection, "source_csv", "r_object_id")
+    target_duplicates = _find_duplicates(connection, "target_csv", "r_object_id")
     for duplicate_id in source_duplicates:
         artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id))
     for duplicate_id in target_duplicates:
         artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_ID", "target CSVでIDが重複", target_id=duplicate_id))
     id_type = "Revision" if job.type == "document" else "Folder"
     mappings = idcorr.by_type.get(id_type, {})
-    compare_pairs = _build_compare_pairs(job, source_rows, target_rows)
+    compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"))
     attributes = _resolve_attributes(job, compare_pairs)
     for source_id, target_id in mappings.items():
         source_row = source_index.get(source_id)
@@ -40,26 +46,27 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
     for target_id, row in target_index.items():
         if target_id not in mapped_targets:
             artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, row, []))
+    connection.close()
     return artifacts
 
 
-def _index_rows(rows: list[dict[str, str]], id_column: str):
-    indexed: dict[str, dict[str, str]] = {}
-    duplicates: set[str] = set()
-    for row in rows:
-        row_id = row.get(id_column, "")
-        if not row_id:
-            continue
-        if row_id in indexed:
-            duplicates.add(row_id)
-            continue
-        indexed[row_id] = row
-    return indexed, duplicates
+def _find_duplicates(connection, table_name: str, id_column: str) -> set[str]:
+    rows = load_duckdb_rows(
+        connection,
+        f"""
+        select {quote_identifier(id_column)} as object_id
+        from {quote_identifier(table_name)}
+        where coalesce({quote_identifier(id_column)}, '') <> ''
+        group by 1
+        having count(*) > 1
+        """,
+    )
+    return {row["object_id"] for row in rows}
 
 
-def _build_compare_pairs(job: JobConfig, source_rows: list[dict[str, str]], target_rows: list[dict[str, str]]) -> dict[str, tuple[str, str]]:
-    source_cols = set(source_rows[0].keys()) if source_rows else set()
-    target_cols = set(target_rows[0].keys()) if target_rows else set()
+def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_columns: list[str]) -> dict[str, tuple[str, str]]:
+    source_cols = set(source_columns)
+    target_cols = set(target_columns)
     mapping_pairs: dict[str, tuple[str, str]] = {}
     mapped_source_cols = set()
     mapped_target_cols = set()

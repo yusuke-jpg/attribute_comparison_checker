@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
+
 from attribute_comparison_checker.models import (
     AppConfig,
     GlobalConfig,
@@ -10,12 +12,11 @@ from attribute_comparison_checker.models import (
     MultiValueNormalizeConfig,
     OutputConfig,
 )
-from attribute_comparison_checker.simple_yaml import load_yaml
 
 
 def load_config(config_path: str | Path) -> AppConfig:
     path = Path(config_path).resolve()
-    data = load_yaml(path)
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     root_dir = path.parent
     idcorr_data = data.get("idcorr", {})
     global_data = data.get("global", {})
