@@ -8,6 +8,19 @@
 python main.py -c compare_config.yaml
 ```
 
+## GUI起動
+
+```powershell
+python gui.py
+```
+
+- 入出力ファイル / フォルダ選択
+- 処理対象の ON / OFF
+- ジョブ別の除外属性、複数値属性、属性マッピング編集
+- CSVヘッダ候補の読み込み
+- 属性マッピングの表形式編集
+- 設定保存、実行ログ表示、比較実行
+
 ## 主な構成
 
 - `attribute_comparison_checker/config_loader.py`

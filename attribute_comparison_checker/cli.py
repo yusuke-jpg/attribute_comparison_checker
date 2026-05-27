@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+from typing import Callable
 
 from attribute_comparison_checker.config_loader import load_config
 from attribute_comparison_checker.content_compare import run_content_compare
@@ -49,13 +50,23 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Attribute comparison tool")
     parser.add_argument("-c", "--config", default="compare_config.yaml")
     args = parser.parse_args()
-    config = load_config(args.config)
+    return run_with_config(args.config)
+
+
+def run_with_config(config_path: str | Path, logger: Callable[[str], None] | None = None) -> int:
+    config = load_config(config_path)
+    log = logger or (lambda message: None)
+    log(f"設定読込: {Path(config_path).resolve()}")
     idcorr = load_idcorr(config.idcorr)
     for job in config.comparison_jobs:
         if not job.enabled:
+            log(f"スキップ: {job.name}")
             continue
+        log(f"開始: {job.name}")
         artifacts = _run_job(config.root_dir, job, idcorr, config.global_config.normalize, config.defaults_by_job_type)
         write_job_outputs(config.output.base_dir, job.name, artifacts, config.output.display_mode)
+        log(f"完了: {job.name} results={len(artifacts.results)} errors={len(artifacts.errors)}")
+    log(f"出力先: {config.output.base_dir}")
     return 0
 
 
