@@ -87,6 +87,21 @@ class ComparerTests(unittest.TestCase):
         normalized = app._normalize_full_path("./input/content", True)
         self.assertTrue(Path(normalized).is_absolute())
 
+    def test_parse_documentum_dump_classifies_single_and_repeat_attributes(self) -> None:
+        dump_text = (
+            "USER ATTRIBUTES\n\n"
+            "  object_name                     : test\n"
+            "  authors                       []: <none>\n"
+            "  owner_name                      : dmadmin\n"
+            "  r_version_label              [0]: 0.1\n"
+            "                               [1]: CURRENT\n"
+        )
+        result = ComparisonToolApp._parse_documentum_dump(dump_text)
+        self.assertEqual("repeat", result["authors"])
+        self.assertEqual("single", result["owner_name"])
+        self.assertEqual("repeat", result["r_version_label"])
+        self.assertNotIn("[1]", result)
+
     def test_config_loader_flattens_structured_multi_value_attributes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config_path = Path(tmp) / "config.yaml"
@@ -206,13 +221,13 @@ class ComparerTests(unittest.TestCase):
             target_path = root / "target_content.csv"
             idcorr_path.write_text("Revision,SRC_DOC_1,TGT_DOC_1\n", encoding="utf-8")
             source_path.write_text(
-                "r_object_id,parent_id,rendition,title\n"
-                "SRC_CNT_1,SRC_DOC_1|IGNORED,pdf,Content A\n",
+                "r_object_id,parent_id,rendition,full_format,title\n"
+                "SRC_CNT_1,SRC_DOC_1|IGNORED,0,pdf,Content A\n",
                 encoding="utf-8",
             )
             target_path.write_text(
-                "r_object_id,parent_id,rendition,title\n"
-                "TGT_CNT_1,TGT_DOC_1,pdf,Content A\n",
+                "r_object_id,parent_id,rendition,full_format,title\n"
+                "TGT_CNT_1,TGT_DOC_1,0,pdf,Content A\n",
                 encoding="utf-8",
             )
             artifacts = run_content_compare(
@@ -224,6 +239,35 @@ class ComparerTests(unittest.TestCase):
             )
             self.assertEqual(1, len(artifacts.results))
             self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual(0, len(artifacts.errors))
+
+    def test_content_compare_uses_full_format_in_compare_key(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source_content.csv"
+            target_path = root / "target_content.csv"
+            idcorr_path.write_text("Revision,SRC_DOC_1,TGT_DOC_1\n", encoding="utf-8")
+            source_path.write_text(
+                "r_object_id,parent_id,rendition,full_format,title\n"
+                "SRC_CNT_1,SRC_DOC_1,2,pdf,Content A\n"
+                "SRC_CNT_2,SRC_DOC_1,2,c2pdf,Content A\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "r_object_id,parent_id,rendition,full_format,title\n"
+                "TGT_CNT_1,TGT_DOC_1,2,pdf,Content A\n"
+                "TGT_CNT_2,TGT_DOC_1,2,c2pdf,Content A\n",
+                encoding="utf-8",
+            )
+            artifacts = run_content_compare(
+                JobConfig(name="content", type="content"),
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(2, len(artifacts.results))
             self.assertEqual(0, len(artifacts.errors))
 
     def test_vd_structure_compare_matches_root_and_sort_seq(self) -> None:
