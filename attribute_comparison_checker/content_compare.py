@@ -39,7 +39,18 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
                 )
             )
         for row in _find_missing_revision_content(connection):
-            if row["missing_side"] == "source":
+            if row["missing_side"] == "both":
+                artifacts.errors.append(
+                    ErrorRecord(
+                        job.name,
+                        "BOTH_REVISION_CONTENT_MISSING",
+                        "idcorr Revisionは存在するが、source/targetの両方に対応するContentが存在しない",
+                        source_id=row["source_id"],
+                        target_id=row["target_id"],
+                        details={"missing_side": "both", "idcorr_type": "Revision"},
+                    )
+                )
+            elif row["missing_side"] == "source":
                 artifacts.errors.append(ErrorRecord(job.name, "SOURCE_REVISION_CONTENT_MISSING", "idcorr Revisionのsource_idに対応するContentが存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "source", "idcorr_type": "Revision"}))
             else:
                 artifacts.errors.append(ErrorRecord(job.name, "TARGET_REVISION_CONTENT_MISSING", "idcorr Revisionのtarget_idに対応するContentが存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "target", "idcorr_type": "Revision"}))
@@ -159,17 +170,27 @@ def _find_missing_revision_content(connection) -> list[dict[str, str]]:
     return load_duckdb_rows(
         connection,
         """
-        select 'source' as missing_side, ric.source_id, ric.target_id
+        with source_presence as (
+            select distinct source_parent_id from source_content_expanded
+        ),
+        target_presence as (
+            select distinct target_parent_id from target_content_expanded
+        )
+        select
+            case
+                when sp.source_parent_id is null and tp.target_parent_id is null then 'both'
+                when sp.source_parent_id is null then 'source'
+                when tp.target_parent_id is null then 'target'
+            end as missing_side,
+            ric.source_id,
+            ric.target_id
         from revision_idcorr ric
-        left join (select distinct source_parent_id from source_content_expanded) sce
-            on sce.source_parent_id = ric.source_id
-        where sce.source_parent_id is null
-        union all
-        select 'target' as missing_side, ric.source_id, ric.target_id
-        from revision_idcorr ric
-        left join (select distinct target_parent_id from target_content_expanded) tce
-            on tce.target_parent_id = ric.target_id
-        where tce.target_parent_id is null
+        left join source_presence sp
+            on sp.source_parent_id = ric.source_id
+        left join target_presence tp
+            on tp.target_parent_id = ric.target_id
+        where sp.source_parent_id is null
+           or tp.target_parent_id is null
         """,
     )
 
