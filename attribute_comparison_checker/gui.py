@@ -99,8 +99,8 @@ class ComparisonToolApp:
         jobs_container.columnconfigure(0, weight=1)
         jobs_container.columnconfigure(1, weight=1)
 
-        left_jobs = ["document", "content"]
-        right_jobs = ["vd_structure", "cabinet", "folder"]
+        left_jobs = ["document", "cabinet", "folder"]
+        right_jobs = ["content", "vd_structure"]
 
         for row_index, job_name in enumerate(left_jobs):
             group = ttk.LabelFrame(jobs_container, text=self._job_display_name(job_name), padding=12)
