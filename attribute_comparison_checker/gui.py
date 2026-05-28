@@ -146,14 +146,9 @@ class ComparisonToolApp:
         mapping_tools = ttk.Frame(frame)
         mapping_tools.grid(row=6, column=0, columnspan=2, sticky="ew")
         ttk.Label(mapping_tools, text="attribute_mappings").grid(row=0, column=0, sticky="w")
-        if job_name == "document":
-            ttk.Button(mapping_tools, text="legacy既定値", command=self._load_document_default_mappings).grid(row=0, column=1, padx=(8, 4))
-            button_offset = 1
-        else:
-            button_offset = 0
-        ttk.Button(mapping_tools, text="追加", command=lambda job=job_name: self._open_mapping_dialog(job)).grid(row=0, column=1 + button_offset, padx=(8, 4))
-        ttk.Button(mapping_tools, text="編集", command=lambda job=job_name: self._edit_selected_mapping(job)).grid(row=0, column=2 + button_offset, padx=4)
-        ttk.Button(mapping_tools, text="削除", command=lambda job=job_name: self._remove_selected_mapping(job)).grid(row=0, column=3 + button_offset, padx=4)
+        ttk.Button(mapping_tools, text="追加", command=lambda job=job_name: self._open_mapping_dialog(job)).grid(row=0, column=1, padx=(8, 4))
+        ttk.Button(mapping_tools, text="編集", command=lambda job=job_name: self._edit_selected_mapping(job)).grid(row=0, column=2, padx=4)
+        ttk.Button(mapping_tools, text="削除", command=lambda job=job_name: self._remove_selected_mapping(job)).grid(row=0, column=3, padx=4)
 
         tree = ttk.Treeview(frame, columns=("name", "source", "target", "target_candidates"), show="headings", height=8)
         tree.heading("name", text="name")
@@ -431,13 +426,6 @@ class ComparisonToolApp:
                     "|".join(item.get("target_candidates", [])),
                 ),
             )
-
-    def _load_document_default_mappings(self) -> None:
-        from attribute_comparison_checker.cli import DEFAULT_DOCUMENT_MAPPINGS
-
-        self.job_mapping_models["document"] = [dict(item) for item in DEFAULT_DOCUMENT_MAPPINGS]
-        self._refresh_mapping_view("document")
-        self.status_var.set("Document legacy既定マッピングを読込")
 
     def _job_defaults(self, job_name: str) -> dict:
         return (((self.config_data.get("global") or {}).get("defaults") or {}).get(job_name) or {})
