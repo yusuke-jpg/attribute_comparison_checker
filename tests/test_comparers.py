@@ -59,6 +59,34 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual("att_legacy_object_id_2026", merged[0]["name"])
         self.assertEqual("r_object_id", merged[0]["source"])
 
+    def test_gui_split_common_base_for_file_paths(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.config_path = Path.cwd() / "compare_config.yaml"
+        detail_dir, source_name, target_name = app._split_common_base(
+            "./input/content/SQL01_source_content.csv",
+            "./input/content/SQL01_target_content.csv",
+        )
+        self.assertTrue(detail_dir.endswith("input\\content") or detail_dir.endswith("input/content"))
+        self.assertEqual("SQL01_source_content.csv", source_name)
+        self.assertEqual("SQL01_target_content.csv", target_name)
+
+    def test_gui_split_common_base_for_document_dirs(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.config_path = Path.cwd() / "compare_config.yaml"
+        detail_dir, source_name, target_name = app._split_common_base(
+            "./input/document/source",
+            "./input/document/target",
+        )
+        self.assertTrue(detail_dir.endswith("input\\document") or detail_dir.endswith("input/document"))
+        self.assertEqual("source", source_name)
+        self.assertEqual("target", target_name)
+
+    def test_gui_normalize_full_path_resolves_relative_path(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.config_path = Path.cwd() / "compare_config.yaml"
+        normalized = app._normalize_full_path("./input/content", True)
+        self.assertTrue(Path(normalized).is_absolute())
+
     def test_config_loader_flattens_structured_multi_value_attributes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config_path = Path(tmp) / "config.yaml"

@@ -44,17 +44,14 @@ class ComparisonToolApp:
         notebook = ttk.Notebook(self.root)
         notebook.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
 
-        paths_frame = ttk.Frame(notebook, padding=12)
-        jobs_frame = ttk.Frame(notebook, padding=12)
+        process_frame = ttk.Frame(notebook, padding=12)
         settings_frame = ttk.Frame(notebook, padding=12)
         log_frame = ttk.Frame(notebook, padding=12)
-        notebook.add(paths_frame, text="入出力")
-        notebook.add(jobs_frame, text="処理選択")
+        notebook.add(process_frame, text="処理内容")
         notebook.add(settings_frame, text="設定")
         notebook.add(log_frame, text="実行ログ")
 
-        self._build_paths_tab(paths_frame)
-        self._build_jobs_tab(jobs_frame)
+        self._build_process_tab(process_frame)
         self._build_settings_tab(settings_frame)
         self._build_log_tab(log_frame)
 
@@ -63,42 +60,83 @@ class ComparisonToolApp:
         footer.columnconfigure(1, weight=1)
         ttk.Button(footer, text="設定読込", command=self.load_config_dialog).grid(row=0, column=0, padx=(0, 8))
         ttk.Button(footer, text="設定保存", command=self.save_config_dialog).grid(row=0, column=1, sticky="w")
-        ttk.Button(footer, text="ヘッダ再読込", command=self.refresh_header_previews).grid(row=0, column=2, padx=(8, 0), sticky="w")
-        ttk.Label(footer, textvariable=self.status_var).grid(row=0, column=3, sticky="e")
+        ttk.Label(footer, textvariable=self.status_var).grid(row=0, column=2, sticky="e")
         self.run_button = ttk.Button(footer, text="実行", command=self.run_comparison)
-        self.run_button.grid(row=0, column=4, padx=(8, 0))
+        self.run_button.grid(row=0, column=3, padx=(8, 0))
 
-    def _build_paths_tab(self, frame: ttk.Frame) -> None:
-        frame.columnconfigure(1, weight=1)
-        rows = [
-            ("idcorr.csv", "idcorr", "file"),
-            ("Document source", "document", "source_dir"),
-            ("Document target", "document", "target_dir"),
-            ("Content source", "content", "source"),
-            ("Content target", "content", "target"),
-            ("VD source", "vd_structure", "source"),
-            ("VD target", "vd_structure", "target"),
-            ("Cabinet source", "cabinet", "source"),
-            ("Cabinet target", "cabinet", "target"),
-            ("Folder source", "folder", "source"),
-            ("Folder target", "folder", "target"),
-            ("出力先", "output", "base_dir"),
-        ]
-        for row_index, (label, section, key) in enumerate(rows):
-            ttk.Label(frame, text=label).grid(row=row_index, column=0, sticky="w", pady=4)
-            var = tk.StringVar()
-            self.path_vars[f"{section}.{key}"] = var
-            ttk.Entry(frame, textvariable=var).grid(row=row_index, column=1, sticky="ew", padx=8)
-            is_dir = key.endswith("_dir") or key == "base_dir"
-            ttk.Button(frame, text="参照", command=lambda v=var, directory=is_dir: self._choose_path(v, directory)).grid(row=row_index, column=2, sticky="ew")
-
-    def _build_jobs_tab(self, frame: ttk.Frame) -> None:
+    def _build_process_tab(self, frame: ttk.Frame) -> None:
         frame.columnconfigure(0, weight=1)
-        ttk.Label(frame, text="実行対象").grid(row=0, column=0, sticky="w")
-        for index, job_name in enumerate(JOB_NAMES, start=1):
+        frame.rowconfigure(0, weight=0)
+        frame.rowconfigure(1, weight=1)
+
+        jobs_group = ttk.LabelFrame(frame, text="処理対象", padding=12)
+        jobs_group.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        self._build_jobs_section(jobs_group)
+
+        paths_group = ttk.LabelFrame(frame, text="入出力", padding=12)
+        paths_group.grid(row=1, column=0, sticky="nsew")
+        self._build_paths_section(paths_group)
+
+    def _build_paths_section(self, frame: ttk.LabelFrame) -> None:
+        frame.columnconfigure(0, weight=1)
+        common_group = ttk.Frame(frame)
+        common_group.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        common_group.columnconfigure(1, weight=1)
+
+        common_rows = [
+            ("IDマッピングファイル", "idcorr.file", False),
+            ("出力先フォルダ", "output.base_dir", True),
+        ]
+        for row_index, (label, key, is_dir) in enumerate(common_rows):
+            ttk.Label(common_group, text=label).grid(row=row_index, column=0, sticky="w", pady=4)
+            var = tk.StringVar()
+            self.path_vars[key] = var
+            ttk.Entry(common_group, textvariable=var).grid(row=row_index, column=1, sticky="ew", padx=8)
+            ttk.Button(common_group, text="参照", command=lambda v=var, directory=is_dir: self._choose_path(v, directory)).grid(row=row_index, column=2, sticky="ew")
+
+        jobs_container = ttk.Frame(frame)
+        jobs_container.grid(row=1, column=0, sticky="nsew")
+        jobs_container.columnconfigure(0, weight=1)
+        jobs_container.columnconfigure(1, weight=1)
+
+        left_jobs = ["document", "content"]
+        right_jobs = ["vd_structure", "cabinet", "folder"]
+
+        for row_index, job_name in enumerate(left_jobs):
+            group = ttk.LabelFrame(jobs_container, text=self._job_display_name(job_name), padding=12)
+            group.grid(row=row_index, column=0, sticky="nsew", pady=(0, 8), padx=(0, 8))
+            group.columnconfigure(1, weight=1)
+            self._build_job_path_group(group, job_name)
+
+        for row_index, job_name in enumerate(right_jobs):
+            group = ttk.LabelFrame(jobs_container, text=self._job_display_name(job_name), padding=12)
+            group.grid(row=row_index, column=1, sticky="nsew", pady=(0, 8))
+            group.columnconfigure(1, weight=1)
+            self._build_job_path_group(group, job_name)
+
+    def _build_job_path_group(self, frame: ttk.LabelFrame, job_name: str) -> None:
+        detail_var = tk.StringVar()
+        source_var = tk.StringVar()
+        target_var = tk.StringVar()
+        self.path_vars[f"{job_name}.detail_dir"] = detail_var
+        self.path_vars[f"{job_name}.source_name"] = source_var
+        self.path_vars[f"{job_name}.target_name"] = target_var
+
+        ttk.Label(frame, text="場所").grid(row=0, column=0, sticky="w", pady=4)
+        ttk.Entry(frame, textvariable=detail_var).grid(row=0, column=1, sticky="ew", padx=8)
+        ttk.Button(frame, text="参照", command=lambda v=detail_var: self._choose_path(v, True)).grid(row=0, column=2, sticky="ew")
+
+        ttk.Label(frame, text="移行元ファイル名").grid(row=1, column=0, sticky="w", pady=4)
+        ttk.Entry(frame, textvariable=source_var).grid(row=1, column=1, columnspan=2, sticky="ew", padx=8)
+
+        ttk.Label(frame, text="移行先ファイル名").grid(row=2, column=0, sticky="w", pady=4)
+        ttk.Entry(frame, textvariable=target_var).grid(row=2, column=1, columnspan=2, sticky="ew", padx=8)
+
+    def _build_jobs_section(self, frame: ttk.LabelFrame) -> None:
+        for index, job_name in enumerate(JOB_NAMES):
             var = tk.BooleanVar(value=True)
             self.job_enabled_vars[job_name] = var
-            ttk.Checkbutton(frame, text=job_name, variable=var).grid(row=index, column=0, sticky="w", pady=4)
+            ttk.Checkbutton(frame, text=self._job_display_name(job_name), variable=var).grid(row=0, column=index, sticky="w", padx=(0, 16))
 
     def _build_settings_tab(self, frame: ttk.Frame) -> None:
         frame.columnconfigure(0, weight=1)
@@ -253,15 +291,16 @@ class ComparisonToolApp:
             return []
 
     def _apply_config_to_form(self) -> None:
-        self.path_vars["idcorr.file"].set(self._get_nested(["idcorr", "file"], ""))
-        self.path_vars["output.base_dir"].set(self._get_nested(["output", "base_dir"], ""))
+        self.path_vars["idcorr.file"].set(self._resolve_config_path(self._get_nested(["idcorr", "file"], ""), False))
+        self.path_vars["output.base_dir"].set(self._resolve_config_path(self._get_nested(["output", "base_dir"], ""), True))
         self.display_mode_var.set(self._get_nested(["output", "display_mode"], "diff_only"))
         jobs_by_name = {job["name"]: job for job in self.config_data.get("comparison_jobs", [])}
-        for key, var in self.path_vars.items():
-            section, field = key.split(".", 1)
-            if section in {"idcorr", "output"}:
-                continue
-            var.set(jobs_by_name.get(section, {}).get(field, ""))
+        for job_name in JOB_NAMES:
+            job = jobs_by_name.get(job_name, {})
+            detail_dir, source_name, target_name = self._split_job_paths(job_name, job)
+            self.path_vars[f"{job_name}.detail_dir"].set(detail_dir)
+            self.path_vars[f"{job_name}.source_name"].set(source_name)
+            self.path_vars[f"{job_name}.target_name"].set(target_name)
         for job_name, var in self.job_enabled_vars.items():
             job = jobs_by_name.get(job_name, {})
             effective_job = self._effective_job_settings(job_name, job)
@@ -274,8 +313,8 @@ class ComparisonToolApp:
             self._refresh_mapping_view(job_name)
 
     def _apply_form_to_config(self) -> None:
-        self.config_data.setdefault("idcorr", {})["file"] = self.path_vars["idcorr.file"].get().strip()
-        self.config_data.setdefault("output", {})["base_dir"] = self.path_vars["output.base_dir"].get().strip()
+        self.config_data.setdefault("idcorr", {})["file"] = self._normalize_full_path(self.path_vars["idcorr.file"].get().strip(), False)
+        self.config_data.setdefault("output", {})["base_dir"] = self._normalize_full_path(self.path_vars["output.base_dir"].get().strip(), True)
         self.config_data.setdefault("output", {})["display_mode"] = self.display_mode_var.get().strip()
         jobs = self.config_data.setdefault("comparison_jobs", [])
         jobs_by_name = {job["name"]: job for job in jobs}
@@ -284,15 +323,7 @@ class ComparisonToolApp:
             if job_name == "vd_structure":
                 job["type"] = "vd_structure"
             job["enabled"] = bool(enabled_var.get())
-            for field in ("source", "target", "source_dir", "target_dir"):
-                value = self.path_vars.get(f"{job_name}.{field}")
-                if value is None:
-                    continue
-                raw = value.get().strip()
-                if raw:
-                    job[field] = raw
-                elif field in job:
-                    del job[field]
+            self._apply_job_paths_to_config(job_name, job)
             job_defaults = self._job_defaults(job_name)
             job["exclude_attributes"] = self._diff_lines(self._get_text_lines(self.job_exclude_widgets[job_name]), job_defaults.get("exclude_attributes", []))
             default_standard, default_custom = self._get_multi_value_sections(job_defaults.get("multi_value_attributes", {}))
@@ -429,6 +460,95 @@ class ComparisonToolApp:
 
     def _job_defaults(self, job_name: str) -> dict:
         return (((self.config_data.get("global") or {}).get("defaults") or {}).get(job_name) or {})
+
+    @staticmethod
+    def _job_display_name(job_name: str) -> str:
+        labels = {
+            "cabinet": "Cabinet",
+            "folder": "Folder",
+            "document": "Document",
+            "content": "Content",
+            "vd_structure": "VD Structure",
+        }
+        return labels.get(job_name, job_name)
+
+    def _split_job_paths(self, job_name: str, job: dict) -> tuple[str, str, str]:
+        if job_name == "document":
+            source_dir = job.get("source_dir", "")
+            target_dir = job.get("target_dir", "")
+            return self._split_common_base(source_dir, target_dir)
+        source = job.get("source", "")
+        target = job.get("target", "")
+        return self._split_common_base(source, target)
+
+    def _split_common_base(self, source_path: str, target_path: str) -> tuple[str, str, str]:
+        source = Path(source_path) if source_path else None
+        target = Path(target_path) if target_path else None
+        if source and target and source.parent == target.parent:
+            return self._absolute_display_path(source.parent), source.name, target.name
+        if source:
+            return self._absolute_display_path(source.parent), source.name, target.name if target else ""
+        if target:
+            return self._absolute_display_path(target.parent), source.name if source else "", target.name
+        return "", "", ""
+
+    def _apply_job_paths_to_config(self, job_name: str, job: dict) -> None:
+        detail_dir = self._normalize_full_path(self.path_vars[f"{job_name}.detail_dir"].get().strip(), True)
+        source_name = self.path_vars[f"{job_name}.source_name"].get().strip()
+        target_name = self.path_vars[f"{job_name}.target_name"].get().strip()
+
+        if job_name == "document":
+            self._set_or_delete(job, "source_dir", self._join_path(detail_dir, source_name))
+            self._set_or_delete(job, "target_dir", self._join_path(detail_dir, target_name))
+            job.pop("source", None)
+            job.pop("target", None)
+            return
+
+        self._set_or_delete(job, "source", self._join_path(detail_dir, source_name))
+        self._set_or_delete(job, "target", self._join_path(detail_dir, target_name))
+        job.pop("source_dir", None)
+        job.pop("target_dir", None)
+
+    @staticmethod
+    def _join_path(directory: str, name: str) -> str:
+        if not directory and not name:
+            return ""
+        if not directory:
+            return name
+        if not name:
+            return directory
+        return str((Path(directory) / name).resolve())
+
+    @staticmethod
+    def _set_or_delete(target: dict, key: str, value: str) -> None:
+        if value:
+            target[key] = value
+        else:
+            target.pop(key, None)
+
+    def _resolve_config_path(self, value: str, directory: bool) -> str:
+        if not value:
+            return ""
+        return self._normalize_full_path(value, directory)
+
+    def _normalize_full_path(self, value: str, directory: bool) -> str:
+        if not value:
+            return ""
+        path = Path(value)
+        if not path.is_absolute():
+            path = (self.config_path.parent / path).resolve()
+        elif directory:
+            path = path.resolve()
+        else:
+            path = path.resolve()
+        return str(path)
+
+    def _absolute_display_path(self, path: Path) -> str:
+        if not path.is_absolute():
+            path = (self.config_path.parent / path).resolve()
+        else:
+            path = path.resolve()
+        return str(path)
 
     def _effective_job_settings(self, job_name: str, job: dict) -> dict:
         defaults = self._job_defaults(job_name)
