@@ -11,6 +11,7 @@ from attribute_comparison_checker.cli import (
     DEFAULT_FOLDER_LIKE_EXCLUDES,
     DEFAULT_MULTI_VALUE_ATTRIBUTES,
 )
+from attribute_comparison_checker.config_loader import load_config
 from attribute_comparison_checker.content_compare import run_content_compare
 from attribute_comparison_checker.gui import ComparisonToolApp
 from attribute_comparison_checker.idcorr_loader import load_idcorr
@@ -41,12 +42,52 @@ class ComparerTests(unittest.TestCase):
         diff = ComparisonToolApp._diff_lines(["authors", "keywords", "custom_attr"], ["authors", "keywords"])
         self.assertEqual(["custom_attr"], diff)
 
-    def test_gui_splits_multi_value_attributes_into_standard_and_custom(self) -> None:
-        standard, custom = ComparisonToolApp._split_standard_and_custom_attributes(
-            ["authors", "r_version_label", "att_link_author", "att_safe_admin"]
+    def test_gui_reads_multi_value_sections_from_structured_config(self) -> None:
+        standard, custom = ComparisonToolApp._get_multi_value_sections(
+            {"standard": ["authors", "r_version_label"], "custom": ["att_link_author", "att_safe_admin"]}
         )
         self.assertEqual(["authors", "r_version_label"], standard)
         self.assertEqual(["att_link_author", "att_safe_admin"], custom)
+
+    def test_gui_merge_mappings_replaces_default_when_source_is_same(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        merged = app._merge_mappings(
+            [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id", "att_legacy_object_id_2026"]}],
+            [{"name": "att_legacy_object_id_2026", "source": "r_object_id", "target": "att_legacy_object_id_2026"}],
+        )
+        self.assertEqual(1, len(merged))
+        self.assertEqual("att_legacy_object_id_2026", merged[0]["name"])
+        self.assertEqual("r_object_id", merged[0]["source"])
+
+    def test_config_loader_flattens_structured_multi_value_attributes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / "config.yaml"
+            config_path.write_text(
+                "idcorr:\n"
+                "  file: ./input/idcorr.csv\n"
+                "global:\n"
+                "  defaults:\n"
+                "    document:\n"
+                "      multi_value_attributes:\n"
+                "        standard:\n"
+                "        - authors\n"
+                "        custom:\n"
+                "        - att_link_author\n"
+                "output:\n"
+                "  base_dir: ./output\n"
+                "comparison_jobs:\n"
+                "- name: document\n"
+                "  type: document\n"
+                "  multi_value_attributes:\n"
+                "    standard:\n"
+                "    - keywords\n"
+                "    custom:\n"
+                "    - att_link_qa\n",
+                encoding="utf-8",
+            )
+            config = load_config(config_path)
+            self.assertEqual(["authors", "att_link_author"], config.defaults_by_job_type["document"]["multi_value_attributes"])
+            self.assertEqual(["keywords", "att_link_qa"], config.comparison_jobs[0].multi_value_attributes)
 
     def test_standard_compare_handles_multi_value_match(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

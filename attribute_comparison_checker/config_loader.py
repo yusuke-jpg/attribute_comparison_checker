@@ -21,7 +21,7 @@ def load_config(config_path: str | Path) -> AppConfig:
     idcorr_data = data.get("idcorr", {})
     global_data = data.get("global", {})
     normalize_data = global_data.get("normalize", {}).get("multi_value", {})
-    defaults_by_job_type = global_data.get("defaults", {}) or {}
+    defaults_by_job_type = _normalize_defaults(global_data.get("defaults", {}) or {})
     output_data = data.get("output", {})
     jobs = [_build_job(job) for job in data.get("comparison_jobs", [])]
     return AppConfig(
@@ -69,7 +69,25 @@ def _build_job(data: dict) -> JobConfig:
         source_dir=data.get("source_dir"),
         target_dir=data.get("target_dir"),
         exclude_attributes=list(data.get("exclude_attributes", []) or []),
-        multi_value_attributes=list(data.get("multi_value_attributes", []) or []),
+        multi_value_attributes=_flatten_multi_value_attributes(data.get("multi_value_attributes", [])),
         attribute_mappings=list(data.get("attribute_mappings", []) or []),
         options=options,
     )
+
+
+def _normalize_defaults(defaults_by_job_type: dict[str, dict]) -> dict[str, dict]:
+    normalized: dict[str, dict] = {}
+    for job_type, defaults in defaults_by_job_type.items():
+        item = dict(defaults or {})
+        item["multi_value_attributes"] = _flatten_multi_value_attributes(item.get("multi_value_attributes", []))
+        normalized[job_type] = item
+    return normalized
+
+
+def _flatten_multi_value_attributes(data) -> list[str]:
+    if isinstance(data, dict):
+        return [
+            *list(data.get("standard", []) or []),
+            *list(data.get("custom", []) or []),
+        ]
+    return list(data or [])

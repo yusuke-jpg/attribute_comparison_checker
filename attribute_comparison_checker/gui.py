@@ -190,6 +190,7 @@ class ComparisonToolApp:
 
     def load_config(self, path: Path) -> None:
         self.config_path = path.resolve()
+        self._clear_form()
         self.config_data = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}
         self._apply_config_to_form()
         self.refresh_header_previews()
@@ -271,7 +272,7 @@ class ComparisonToolApp:
             effective_job = self._effective_job_settings(job_name, job)
             var.set(bool(job.get("enabled", True)))
             self._set_text_lines(self.job_exclude_widgets[job_name], effective_job.get("exclude_attributes", []))
-            standard_attrs, custom_attrs = self._split_standard_and_custom_attributes(effective_job.get("multi_value_attributes", []))
+            standard_attrs, custom_attrs = self._get_multi_value_sections(effective_job.get("multi_value_attributes", {}))
             self._set_text_lines(self.job_multi_standard_widgets[job_name], standard_attrs)
             self._set_text_lines(self.job_multi_custom_widgets[job_name], custom_attrs)
             self.job_mapping_models[job_name] = list(effective_job.get("attribute_mappings", []))
@@ -299,11 +300,13 @@ class ComparisonToolApp:
                     del job[field]
             job_defaults = self._job_defaults(job_name)
             job["exclude_attributes"] = self._diff_lines(self._get_text_lines(self.job_exclude_widgets[job_name]), job_defaults.get("exclude_attributes", []))
-            merged_multi_values = self._merge_lines(
-                self._get_text_lines(self.job_multi_standard_widgets[job_name]),
-                self._get_text_lines(self.job_multi_custom_widgets[job_name]),
-            )
-            job["multi_value_attributes"] = self._diff_lines(merged_multi_values, job_defaults.get("multi_value_attributes", []))
+            default_standard, default_custom = self._get_multi_value_sections(job_defaults.get("multi_value_attributes", {}))
+            current_standard = self._get_text_lines(self.job_multi_standard_widgets[job_name])
+            current_custom = self._get_text_lines(self.job_multi_custom_widgets[job_name])
+            job["multi_value_attributes"] = {
+                "standard": self._diff_lines(current_standard, default_standard),
+                "custom": self._diff_lines(current_custom, default_custom),
+            }
             job["attribute_mappings"] = self._diff_mappings(self.job_mapping_models[job_name], job_defaults.get("attribute_mappings", []))
         self.config_data["comparison_jobs"] = [jobs_by_name[name] for name in JOB_NAMES if name in jobs_by_name]
 
@@ -443,7 +446,12 @@ class ComparisonToolApp:
         defaults = self._job_defaults(job_name)
         merged = dict(job)
         merged["exclude_attributes"] = self._merge_lines(defaults.get("exclude_attributes", []), job.get("exclude_attributes", []))
-        merged["multi_value_attributes"] = self._merge_lines(defaults.get("multi_value_attributes", []), job.get("multi_value_attributes", []))
+        default_standard, default_custom = self._get_multi_value_sections(defaults.get("multi_value_attributes", {}))
+        job_standard, job_custom = self._get_multi_value_sections(job.get("multi_value_attributes", {}))
+        merged["multi_value_attributes"] = {
+            "standard": self._merge_lines(default_standard, job_standard),
+            "custom": self._merge_lines(default_custom, job_custom),
+        }
         merged["attribute_mappings"] = self._merge_mappings(defaults.get("attribute_mappings", []), job.get("attribute_mappings", []))
         return merged
 
@@ -452,15 +460,10 @@ class ComparisonToolApp:
         return list(dict.fromkeys([*(defaults or []), *(values or [])]))
 
     @staticmethod
-    def _split_standard_and_custom_attributes(values: list[str]) -> tuple[list[str], list[str]]:
-        standard: list[str] = []
-        custom: list[str] = []
-        for value in values or []:
-            if value.lower().startswith("att_"):
-                custom.append(value)
-            else:
-                standard.append(value)
-        return standard, custom
+    def _get_multi_value_sections(values) -> tuple[list[str], list[str]]:
+        if isinstance(values, dict):
+            return list(values.get("standard", []) or []), list(values.get("custom", []) or [])
+        return list(values or []), []
 
     @staticmethod
     def _diff_lines(values: list[str], defaults: list[str]) -> list[str]:
@@ -469,7 +472,7 @@ class ComparisonToolApp:
 
     @staticmethod
     def _mapping_identity(item: dict) -> str:
-        return item.get("name") or item.get("logical_name") or item.get("source") or item.get("target") or ""
+        return item.get("source") or item.get("name") or item.get("logical_name") or item.get("target") or ""
 
     def _merge_mappings(self, defaults: list[dict], values: list[dict]) -> list[dict]:
         merged = [dict(item) for item in defaults or []]
@@ -513,6 +516,26 @@ class ComparisonToolApp:
         self.log_widget.configure(state="normal")
         self.log_widget.delete("1.0", "end")
         self.log_widget.configure(state="disabled")
+
+    def _clear_form(self) -> None:
+        for var in self.path_vars.values():
+            var.set("")
+        for var in self.job_enabled_vars.values():
+            var.set(True)
+        self.display_mode_var.set("diff_only")
+        for widget in self.job_exclude_widgets.values():
+            self._set_text_lines(widget, [])
+        for widget in self.job_multi_standard_widgets.values():
+            self._set_text_lines(widget, [])
+        for widget in self.job_multi_custom_widgets.values():
+            self._set_text_lines(widget, [])
+        for job_name in JOB_NAMES:
+            self.job_mapping_models[job_name] = []
+            self._refresh_mapping_view(job_name)
+        for widget in self.header_preview_widgets.values():
+            widget.configure(state="normal")
+            widget.delete("1.0", "end")
+            widget.configure(state="disabled")
 
     @staticmethod
     def _set_text_lines(widget: tk.Text, values: list[str]) -> None:

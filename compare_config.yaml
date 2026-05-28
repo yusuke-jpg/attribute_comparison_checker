@@ -12,58 +12,60 @@ global:
       exclude_attributes:
       - i_contents_id
       multi_value_attributes:
-      - r_version_label
-      - authors
-      - keywords
-      - a_effective_date
-      - a_effective_flag
-      - a_effective_label
-      - a_expiration_date
-      - a_extended_properties
-      - a_publish_formats
-      - i_folder_id
-      - folder_name
-      - i_retainer_id
-      - r_aspect_name
-      - r_component_label
-      - r_composite_id
-      - r_composite_label
-      - r_order_no
-      - att_link_reviewer2
-      - att_link_reviewer1
-      - att_link_coordinator
-      - att_link_author
-      - att_link_qc
-      - att_link_qa
-      - att_link_approver
-      - att_link_specqc
-      - att_indication
-      - att_dosage_form
-      - att_route
-      - att_species
-      - att_safe_admin
-      - att_safe_viewer_jp
-      - att_safe_author_coord_jp
-      - att_safe_admin_jp
-      - att_safe_author_coordinator
-      - att_safe_viewer
-      - att_safe_author_jp
-      - att_safe_reviewer2
-      - att_safe_reviewer1
-      - att_safe_qa_jp
-      - att_safe_qc_jp
-      - att_safe_specqc_jp
-      - att_safe_approver
-      - att_safe_qc
-      - att_safe_qa
-      - att_safe_author
-      - att_safe_coordinator_jp
-      - att_safe_reviewer1_jp
-      - att_safe_reviewer2_jp
-      - att_safe_approver_jp
-      - att_safe_specqc
-      - att_safe_coordinator
-      - att_study_phase
+        standard:
+        - r_version_label
+        - authors
+        - keywords
+        - a_effective_date
+        - a_effective_flag
+        - a_effective_label
+        - a_expiration_date
+        - a_extended_properties
+        - a_publish_formats
+        - i_folder_id
+        - folder_name
+        - i_retainer_id
+        - r_aspect_name
+        - r_component_label
+        - r_composite_id
+        - r_composite_label
+        - r_order_no
+        custom:
+        - att_link_reviewer2
+        - att_link_reviewer1
+        - att_link_coordinator
+        - att_link_author
+        - att_link_qc
+        - att_link_qa
+        - att_link_approver
+        - att_link_specqc
+        - att_safe_admin
+        - att_safe_viewer_jp
+        - att_safe_author_coord_jp
+        - att_safe_admin_jp
+        - att_safe_author_coordinator
+        - att_safe_viewer
+        - att_safe_author_jp
+        - att_safe_reviewer2
+        - att_safe_reviewer1
+        - att_safe_qa_jp
+        - att_safe_qc_jp
+        - att_safe_specqc_jp
+        - att_safe_approver
+        - att_safe_qc
+        - att_safe_qa
+        - att_safe_author
+        - att_safe_coordinator_jp
+        - att_safe_reviewer1_jp
+        - att_safe_reviewer2_jp
+        - att_safe_approver_jp
+        - att_safe_specqc
+        - att_safe_coordinator
+        - att_indication
+        - att_dosage_form
+        - att_route
+        - att_species
+        - att_study_phase
       attribute_mappings:
       - name: legacy_object_id
         source: r_object_id
@@ -87,68 +89,74 @@ global:
         - att_legacy_modifier_2026
     content:
       multi_value_attributes:
-      - authors
-      - keywords
-      - r_composite_id
-      - r_composite_label
-      - r_component_label
-      - r_order_no
-      - r_version_label
-      - r_aspect_name
-      - r_folder_path
-      - a_effective_date
-      - a_expiration_date
-      - a_publish_formats
-      - a_effective_label
-      - a_effective_flag
-      - a_extended_properties
-      - i_folder_id
-      - i_retainer_id
-      - i_ancestor_id
+        standard:
+        - authors
+        - keywords
+        - r_composite_id
+        - r_composite_label
+        - r_component_label
+        - r_order_no
+        - r_version_label
+        - r_aspect_name
+        - r_folder_path
+        - a_effective_date
+        - a_expiration_date
+        - a_publish_formats
+        - a_effective_label
+        - a_effective_flag
+        - a_extended_properties
+        - i_folder_id
+        - i_retainer_id
+        - i_ancestor_id
+        custom: []
     cabinet:
       exclude_attributes:
       - r_object_id
       multi_value_attributes:
-      - authors
-      - keywords
-      - r_composite_id
-      - r_composite_label
-      - r_component_label
-      - r_order_no
-      - r_version_label
-      - r_aspect_name
-      - r_folder_path
-      - a_effective_date
-      - a_expiration_date
-      - a_publish_formats
-      - a_effective_label
-      - a_effective_flag
-      - a_extended_properties
-      - i_folder_id
-      - i_retainer_id
-      - i_ancestor_id
+        standard:
+        - authors
+        - keywords
+        - r_composite_id
+        - r_composite_label
+        - r_component_label
+        - r_order_no
+        - r_version_label
+        - r_aspect_name
+        - r_folder_path
+        - a_effective_date
+        - a_expiration_date
+        - a_publish_formats
+        - a_effective_label
+        - a_effective_flag
+        - a_extended_properties
+        - i_folder_id
+        - i_retainer_id
+        - i_ancestor_id
+        custom: []
     folder:
       exclude_attributes:
       - r_object_id
       multi_value_attributes:
-      - authors
-      - keywords
-      - r_composite_id
-      - r_composite_label
-      - r_component_label
-      - r_order_no
-      - r_version_label
-      - r_aspect_name
-      - r_folder_path
-      - a_effective_date
-      - a_expiration_date
-      - a_publish_formats
-      - a_effective_label
-      - a_effective_flag
-      - a_extended_properties
-      - i_folder_id
-      - i_retainer_id
-      - i_ancestor_id
+        standard:
+        - authors
+        - keywords
+        - r_composite_id
+        - r_composite_label
+        - r_component_label
+        - r_order_no
+        - r_version_label
+        - r_aspect_name
+        - r_folder_path
+        - a_effective_date
+        - a_expiration_date
+        - a_publish_formats
+        - a_effective_label
+        - a_effective_flag
+        - a_extended_properties
+        - i_folder_id
+        - i_retainer_id
+        - i_ancestor_id
+        custom: []
 output:
   base_dir: ./output
   display_mode: all
@@ -162,15 +170,31 @@ comparison_jobs:
   - custom_runtime_attr
   - acl_name
   - acl_domain
-  multi_value_attributes: []
-  attribute_mappings: []
+  multi_value_attributes:
+    standard: []
+    custom: []
+  attribute_mappings:
+  - name: att_legacy_object_id_2026
+    source: r_object_id
+    target: att_legacy_object_id_2026
+  - name: att_legacy_modify_date_2026
+    source: r_modify_date
+    target: att_legacy_modify_date_2026
+  - name: att_legacy_create_date_2026
+    source: r_creation_date
+    target: att_legacy_create_date_2026
+  - name: legacy_modifier
+    source: r_modifier
+    target: att_legacy_modifier_2026
 - name: content
   type: content
   enabled: true
   source: ./input/content/SQL01_source_content.csv
   target: ./input/content/SQL01_target_content.csv
   exclude_attributes: []
-  multi_value_attributes: []
+  multi_value_attributes:
+    standard: []
+    custom: []
   attribute_mappings: []
 - name: vd_structure
   type: vd_structure
@@ -178,7 +202,9 @@ comparison_jobs:
   source: ./input/vd_structure/SQL06_source_vd_structure.csv
   target: ./input/vd_structure/SQL06_target_vd_structure.csv
   exclude_attributes: []
-  multi_value_attributes: []
+  multi_value_attributes:
+    standard: []
+    custom: []
   attribute_mappings: []
 - name: cabinet
   type: cabinet
@@ -186,7 +212,9 @@ comparison_jobs:
   source: ./input/cabinet/SQL02_source_cabinet.csv
   target: ./input/cabinet/SQL02_target_cabinet.csv
   exclude_attributes: []
-  multi_value_attributes: []
+  multi_value_attributes:
+    standard: []
+    custom: []
   attribute_mappings: []
 - name: folder
   type: folder
@@ -194,5 +222,7 @@ comparison_jobs:
   source: ./input/folder/SQL04_source_folder.csv
   target: ./input/folder/SQL04_target_folder.csv
   exclude_attributes: []
-  multi_value_attributes: []
+  multi_value_attributes:
+    standard: []
+    custom: []
   attribute_mappings: []
