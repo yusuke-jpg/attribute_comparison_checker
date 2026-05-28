@@ -33,6 +33,21 @@ class ComparerTests(unittest.TestCase):
         self.assertIn("att_legacy_object_id", legacy_mapping["target_candidates"])
         self.assertIn("att_legacy_object_id_2026", legacy_mapping["target_candidates"])
 
+    def test_gui_merge_lines_preserves_defaults_and_job_values(self) -> None:
+        merged = ComparisonToolApp._merge_lines(["authors", "keywords"], ["keywords", "custom_attr"])
+        self.assertEqual(["authors", "keywords", "custom_attr"], merged)
+
+    def test_gui_diff_lines_keeps_job_specific_values_only(self) -> None:
+        diff = ComparisonToolApp._diff_lines(["authors", "keywords", "custom_attr"], ["authors", "keywords"])
+        self.assertEqual(["custom_attr"], diff)
+
+    def test_gui_splits_multi_value_attributes_into_standard_and_custom(self) -> None:
+        standard, custom = ComparisonToolApp._split_standard_and_custom_attributes(
+            ["authors", "r_version_label", "att_link_author", "att_safe_admin"]
+        )
+        self.assertEqual(["authors", "r_version_label"], standard)
+        self.assertEqual(["att_link_author", "att_safe_admin"], custom)
+
     def test_standard_compare_handles_multi_value_match(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -25,7 +25,8 @@ class ComparisonToolApp:
         self.path_vars: dict[str, tk.StringVar] = {}
         self.job_enabled_vars: dict[str, tk.BooleanVar] = {}
         self.job_exclude_widgets: dict[str, tk.Text] = {}
-        self.job_multi_widgets: dict[str, tk.Text] = {}
+        self.job_multi_standard_widgets: dict[str, tk.Text] = {}
+        self.job_multi_custom_widgets: dict[str, tk.Text] = {}
         self.job_mapping_views: dict[str, ttk.Treeview] = {}
         self.job_mapping_models: dict[str, list[dict[str, str]]] = {}
         self.header_preview_widgets: dict[str, tk.Text] = {}
@@ -119,7 +120,8 @@ class ComparisonToolApp:
         frame.columnconfigure(1, weight=2)
         frame.rowconfigure(1, weight=1)
         frame.rowconfigure(3, weight=1)
-        frame.rowconfigure(5, weight=2)
+        frame.rowconfigure(5, weight=1)
+        frame.rowconfigure(7, weight=2)
 
         ttk.Label(frame, text="exclude_attributes (1行1項目)").grid(row=0, column=0, sticky="w")
         exclude_text = tk.Text(frame, height=6)
@@ -131,13 +133,18 @@ class ComparisonToolApp:
         header_preview.grid(row=1, column=1, sticky="nsew", pady=(0, 8))
         self.header_preview_widgets[job_name] = header_preview
 
-        ttk.Label(frame, text="multi_value_attributes (1行1項目)").grid(row=2, column=0, sticky="w")
-        multi_text = tk.Text(frame, height=6)
-        multi_text.grid(row=3, column=0, sticky="nsew", pady=(0, 8), padx=(0, 8))
-        self.job_multi_widgets[job_name] = multi_text
+        ttk.Label(frame, text="multi_value_attributes 標準属性 (1行1項目)").grid(row=2, column=0, sticky="w")
+        multi_standard_text = tk.Text(frame, height=5)
+        multi_standard_text.grid(row=3, column=0, sticky="nsew", pady=(0, 8), padx=(0, 8))
+        self.job_multi_standard_widgets[job_name] = multi_standard_text
+
+        ttk.Label(frame, text="multi_value_attributes カスタム属性 (1行1項目)").grid(row=4, column=0, sticky="w")
+        multi_custom_text = tk.Text(frame, height=5)
+        multi_custom_text.grid(row=5, column=0, sticky="nsew", pady=(0, 8), padx=(0, 8))
+        self.job_multi_custom_widgets[job_name] = multi_custom_text
 
         mapping_tools = ttk.Frame(frame)
-        mapping_tools.grid(row=4, column=0, columnspan=2, sticky="ew")
+        mapping_tools.grid(row=6, column=0, columnspan=2, sticky="ew")
         ttk.Label(mapping_tools, text="attribute_mappings").grid(row=0, column=0, sticky="w")
         if job_name == "document":
             ttk.Button(mapping_tools, text="legacy既定値", command=self._load_document_default_mappings).grid(row=0, column=1, padx=(8, 4))
@@ -157,7 +164,7 @@ class ComparisonToolApp:
         tree.column("source", width=260, anchor="w")
         tree.column("target", width=260, anchor="w")
         tree.column("target_candidates", width=320, anchor="w")
-        tree.grid(row=5, column=0, columnspan=2, sticky="nsew")
+        tree.grid(row=7, column=0, columnspan=2, sticky="nsew")
         self.job_mapping_views[job_name] = tree
         self.job_mapping_models[job_name] = []
 
@@ -261,10 +268,13 @@ class ComparisonToolApp:
             var.set(jobs_by_name.get(section, {}).get(field, ""))
         for job_name, var in self.job_enabled_vars.items():
             job = jobs_by_name.get(job_name, {})
+            effective_job = self._effective_job_settings(job_name, job)
             var.set(bool(job.get("enabled", True)))
-            self._set_text_lines(self.job_exclude_widgets[job_name], job.get("exclude_attributes", []))
-            self._set_text_lines(self.job_multi_widgets[job_name], job.get("multi_value_attributes", []))
-            self.job_mapping_models[job_name] = list(job.get("attribute_mappings", []))
+            self._set_text_lines(self.job_exclude_widgets[job_name], effective_job.get("exclude_attributes", []))
+            standard_attrs, custom_attrs = self._split_standard_and_custom_attributes(effective_job.get("multi_value_attributes", []))
+            self._set_text_lines(self.job_multi_standard_widgets[job_name], standard_attrs)
+            self._set_text_lines(self.job_multi_custom_widgets[job_name], custom_attrs)
+            self.job_mapping_models[job_name] = list(effective_job.get("attribute_mappings", []))
             self._refresh_mapping_view(job_name)
 
     def _apply_form_to_config(self) -> None:
@@ -287,9 +297,14 @@ class ComparisonToolApp:
                     job[field] = raw
                 elif field in job:
                     del job[field]
-            job["exclude_attributes"] = self._get_text_lines(self.job_exclude_widgets[job_name])
-            job["multi_value_attributes"] = self._get_text_lines(self.job_multi_widgets[job_name])
-            job["attribute_mappings"] = list(self.job_mapping_models[job_name])
+            job_defaults = self._job_defaults(job_name)
+            job["exclude_attributes"] = self._diff_lines(self._get_text_lines(self.job_exclude_widgets[job_name]), job_defaults.get("exclude_attributes", []))
+            merged_multi_values = self._merge_lines(
+                self._get_text_lines(self.job_multi_standard_widgets[job_name]),
+                self._get_text_lines(self.job_multi_custom_widgets[job_name]),
+            )
+            job["multi_value_attributes"] = self._diff_lines(merged_multi_values, job_defaults.get("multi_value_attributes", []))
+            job["attribute_mappings"] = self._diff_mappings(self.job_mapping_models[job_name], job_defaults.get("attribute_mappings", []))
         self.config_data["comparison_jobs"] = [jobs_by_name[name] for name in JOB_NAMES if name in jobs_by_name]
 
     def run_comparison(self) -> None:
@@ -420,6 +435,61 @@ class ComparisonToolApp:
         self.job_mapping_models["document"] = [dict(item) for item in DEFAULT_DOCUMENT_MAPPINGS]
         self._refresh_mapping_view("document")
         self.status_var.set("Document legacy既定マッピングを読込")
+
+    def _job_defaults(self, job_name: str) -> dict:
+        return (((self.config_data.get("global") or {}).get("defaults") or {}).get(job_name) or {})
+
+    def _effective_job_settings(self, job_name: str, job: dict) -> dict:
+        defaults = self._job_defaults(job_name)
+        merged = dict(job)
+        merged["exclude_attributes"] = self._merge_lines(defaults.get("exclude_attributes", []), job.get("exclude_attributes", []))
+        merged["multi_value_attributes"] = self._merge_lines(defaults.get("multi_value_attributes", []), job.get("multi_value_attributes", []))
+        merged["attribute_mappings"] = self._merge_mappings(defaults.get("attribute_mappings", []), job.get("attribute_mappings", []))
+        return merged
+
+    @staticmethod
+    def _merge_lines(defaults: list[str], values: list[str]) -> list[str]:
+        return list(dict.fromkeys([*(defaults or []), *(values or [])]))
+
+    @staticmethod
+    def _split_standard_and_custom_attributes(values: list[str]) -> tuple[list[str], list[str]]:
+        standard: list[str] = []
+        custom: list[str] = []
+        for value in values or []:
+            if value.lower().startswith("att_"):
+                custom.append(value)
+            else:
+                standard.append(value)
+        return standard, custom
+
+    @staticmethod
+    def _diff_lines(values: list[str], defaults: list[str]) -> list[str]:
+        default_set = set(defaults or [])
+        return [value for value in values if value not in default_set]
+
+    @staticmethod
+    def _mapping_identity(item: dict) -> str:
+        return item.get("name") or item.get("logical_name") or item.get("source") or item.get("target") or ""
+
+    def _merge_mappings(self, defaults: list[dict], values: list[dict]) -> list[dict]:
+        merged = [dict(item) for item in defaults or []]
+        for item in values or []:
+            name = self._mapping_identity(item)
+            if name:
+                merged = [existing for existing in merged if self._mapping_identity(existing) != name]
+            merged.append(dict(item))
+        return merged
+
+    def _diff_mappings(self, values: list[dict], defaults: list[dict]) -> list[dict]:
+        default_by_name = {self._mapping_identity(item): item for item in defaults or []}
+        diff: list[dict] = []
+        for item in values or []:
+            name = self._mapping_identity(item)
+            default_item = default_by_name.get(name)
+            if default_item == item:
+                continue
+            diff.append(dict(item))
+        return diff
 
     def _current_job_config(self, job_name: str) -> dict:
         self._apply_form_to_config()
