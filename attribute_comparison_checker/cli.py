@@ -119,14 +119,18 @@ def _merge_job_defaults(job, defaults: dict) -> None:
     if "attribute_mappings" in defaults:
         if job.attribute_mappings:
             merged = list(defaults["attribute_mappings"])
-            known_names = {
-                item.get("name") or item.get("logical_name") or item.get("source") or item.get("target")
-                for item in merged
-            }
             for item in job.attribute_mappings:
-                name = item.get("name") or item.get("logical_name") or item.get("source") or item.get("target")
-                if name in known_names:
-                    merged = [existing for existing in merged if (existing.get("name") or existing.get("logical_name") or existing.get("source") or existing.get("target")) != name]
+                source = item.get("source")
+                if source:
+                    merged = [existing for existing in merged if existing.get("source") != source]
+                else:
+                    name = item.get("name") or item.get("logical_name") or item.get("target")
+                    if name:
+                        merged = [
+                            existing
+                            for existing in merged
+                            if (existing.get("name") or existing.get("logical_name") or existing.get("target")) != name
+                        ]
                 merged.append(item)
             job.attribute_mappings = merged
         else:

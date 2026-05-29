@@ -16,7 +16,7 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
         load_csv_into_duckdb(connection, "target_csv", target_path)
         id_type = "Revision" if job.type == "document" else "Folder"
         _register_idcorr_mapping(connection, idcorr, id_type, job.type)
-        _create_standard_match_tables(connection)
+        _create_standard_match_tables(connection, job.type)
         for duplicate_id in _find_duplicates(connection, "source_csv", "r_object_id"):
             artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id, details={"table": "source_csv", "key_column": "r_object_id"}))
         for duplicate_id in _find_duplicates(connection, "target_csv", "r_object_id"):
@@ -75,11 +75,23 @@ def _register_idcorr_mapping(connection, idcorr: IdCorrMaps, id_type: str, job_t
         connection.executemany("insert into active_idcorr values (?, ?)", rows)
 
 
-def _create_standard_match_tables(connection) -> None:
+def _create_standard_match_tables(connection, job_type: str) -> None:
     source_columns = fetch_column_names(connection, "source_csv")
     target_columns = fetch_column_names(connection, "target_csv")
     source_select = ", ".join(f's.{quote_identifier(column)} as source_{column}' for column in source_columns)
     target_select = ", ".join(f't.{quote_identifier(column)} as target_{column}' for column in target_columns)
+    idcorr_table = "active_idcorr"
+    if job_type == "document":
+        connection.execute(
+            """
+            create or replace temp table scoped_idcorr as
+            select a.source_id, a.target_id
+            from active_idcorr a
+            where exists (select 1 from source_csv s where s.r_object_id = a.source_id)
+               or exists (select 1 from target_csv t where t.r_object_id = a.target_id)
+            """
+        )
+        idcorr_table = "scoped_idcorr"
     connection.execute(
         f"""
         create or replace temp table matched_pairs as
@@ -88,7 +100,7 @@ def _create_standard_match_tables(connection) -> None:
             a.target_id,
             {source_select},
             {target_select}
-        from active_idcorr a
+        from {idcorr_table} a
         inner join source_csv s on s.r_object_id = a.source_id
         inner join target_csv t on t.r_object_id = a.target_id
         """
@@ -100,7 +112,7 @@ def _create_standard_match_tables(connection) -> None:
             s.r_object_id as source_id,
             {source_select}
         from source_csv s
-        left join active_idcorr a on a.source_id = s.r_object_id
+        left join {idcorr_table} a on a.source_id = s.r_object_id
         where a.source_id is null
         """
     )
@@ -111,24 +123,30 @@ def _create_standard_match_tables(connection) -> None:
             t.r_object_id as target_id,
             {target_select}
         from target_csv t
-        left join active_idcorr a on a.target_id = t.r_object_id
+        left join {idcorr_table} a on a.target_id = t.r_object_id
         where a.target_id is null
         """
     )
 
 
 def _find_missing_mapping_rows(connection, side: str) -> list[dict[str, str]]:
+    idcorr_table = "active_idcorr"
+    scoped_exists = connection.execute(
+        "select count(*) from information_schema.tables where table_name = 'scoped_idcorr'"
+    ).fetchone()[0]
+    if scoped_exists:
+        idcorr_table = "scoped_idcorr"
     if side == "source":
-        query = """
+        query = f"""
         select a.source_id, a.target_id
-        from active_idcorr a
+        from {idcorr_table} a
         left join source_csv s on s.r_object_id = a.source_id
         where s.r_object_id is null
         """
     else:
-        query = """
+        query = f"""
         select a.source_id, a.target_id
-        from active_idcorr a
+        from {idcorr_table} a
         left join target_csv t on t.r_object_id = a.target_id
         where t.r_object_id is null
         """

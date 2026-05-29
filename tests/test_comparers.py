@@ -10,6 +10,7 @@ from attribute_comparison_checker.cli import (
     DEFAULT_DOCUMENT_MAPPINGS,
     DEFAULT_FOLDER_LIKE_EXCLUDES,
     DEFAULT_MULTI_VALUE_ATTRIBUTES,
+    _merge_job_defaults,
 )
 from attribute_comparison_checker.config_loader import load_config
 from attribute_comparison_checker.content_compare import run_content_compare
@@ -33,6 +34,14 @@ class ComparerTests(unittest.TestCase):
         legacy_mapping = next(item for item in DEFAULT_DOCUMENT_MAPPINGS if item["name"] == "legacy_object_id")
         self.assertIn("att_legacy_object_id", legacy_mapping["target_candidates"])
         self.assertIn("att_legacy_object_id_2026", legacy_mapping["target_candidates"])
+
+    def test_cli_merge_job_defaults_replaces_mapping_by_source(self) -> None:
+        job = JobConfig(name="document", type="document")
+        job.attribute_mappings = [{"name": "att_legacy_object_id_2026", "source": "r_object_id", "target": "att_legacy_object_id_2026"}]
+        _merge_job_defaults(job, {"attribute_mappings": list(DEFAULT_DOCUMENT_MAPPINGS)})
+        self.assertEqual(4, len(job.attribute_mappings))
+        target_mapping = next(item for item in job.attribute_mappings if item["source"] == "r_object_id")
+        self.assertEqual("att_legacy_object_id_2026", target_mapping["target"])
 
     def test_gui_merge_lines_preserves_defaults_and_job_values(self) -> None:
         merged = ComparisonToolApp._merge_lines(["authors", "keywords"], ["keywords", "custom_attr"])
@@ -163,6 +172,39 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual(1, len(artifacts.results))
             self.assertEqual("MATCH", artifacts.results[0].result_type)
             self.assertEqual([], artifacts.results[0].diff_attributes)
+
+    def test_document_compare_scopes_idcorr_to_current_file_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source.csv"
+            target_path = root / "target.csv"
+            idcorr_path.write_text(
+                "Revision,SRC_DOC_1,TGT_DOC_1\n"
+                "Revision,SRC_OTHER,TGT_OTHER\n",
+                encoding="utf-8",
+            )
+            source_path.write_text(
+                "r_object_id,object_name,r_modify_date,r_creation_date,r_modifier\n"
+                "SRC_DOC_1,Doc A,2026-01-01,2025-12-31,user1\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "r_object_id,object_name,att_legacy_object_id_2026,att_legacy_modify_date_2026,att_legacy_create_date_2026,att_legacy_modifier_2026\n"
+                "TGT_DOC_1,Doc A,SRC_DOC_1,2026-01-01,2025-12-31,user1\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(name="document_test", type="document")
+            job.attribute_mappings = [{"name": "att_legacy_object_id_2026", "source": "r_object_id", "target": "att_legacy_object_id_2026"}]
+            artifacts = run_standard_compare(
+                job,
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(1, len(artifacts.results))
+            self.assertFalse(any(error.error_code in {"SOURCE_ID_NOT_FOUND", "TARGET_ID_NOT_FOUND"} for error in artifacts.errors))
 
     def test_result_writer_normalizes_newlines_and_null_dates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
