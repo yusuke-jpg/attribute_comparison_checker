@@ -27,6 +27,7 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
             artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "target", "idcorr_type": "Revision" if job.type == "document" else "Folder"}))
         compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"))
         attributes = _resolve_attributes(job, compare_pairs)
+        reference_attributes = _resolve_reference_attributes(job, compare_pairs)
         _create_standard_diff_table(connection, job, attributes)
         matched_rows = load_duckdb_rows(connection, "select * from matched_pairs_with_diff")
         source_only_rows = load_duckdb_rows(connection, "select * from source_only_rows")
@@ -36,14 +37,20 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
             target_id = row["target_id"]
             source_row = _project_prefixed_row(row, "source_")
             target_row = _project_prefixed_row(row, "target_")
-            result = _compare_rows(job, source_id, target_id, source_row, target_row, attributes, normalize_config, artifacts, row)
+            result = _compare_rows(job, source_id, target_id, source_row, target_row, attributes, reference_attributes, normalize_config, artifacts, row)
             artifacts.results.append(result)
         for row in source_only_rows:
             source_id = row["source_id"]
-            artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_id, "", _select_output_values(_project_prefixed_row(row, "source_"), attributes, 0), {}, []))
+            source_row = _project_prefixed_row(row, "source_")
+            source_values = _select_output_values(source_row, attributes, 0)
+            source_values.update(_select_reference_output_values(source_row, reference_attributes, 0))
+            artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_id, "", source_values, {}, []))
         for row in target_only_rows:
             target_id = row["target_id"]
-            artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, _select_output_values(_project_prefixed_row(row, "target_"), attributes, 1), []))
+            target_row = _project_prefixed_row(row, "target_")
+            target_values = _select_output_values(target_row, attributes, 1)
+            target_values.update(_select_reference_output_values(target_row, reference_attributes, 1))
+            artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, target_values, []))
     finally:
         connection.close()
     return artifacts
@@ -251,6 +258,15 @@ def _select_output_values(row: dict[str, str], attributes: dict[str, tuple[str, 
     return output_values
 
 
+def _select_reference_output_values(row: dict[str, str], attributes: dict[str, tuple[str, str]], pair_index: int) -> dict[str, str]:
+    output_values: dict[str, str] = {}
+    for logical_name, pair in attributes.items():
+        attr_name = pair[pair_index]
+        if attr_name in row:
+            output_values[f"ref_{logical_name}"] = row[attr_name]
+    return output_values
+
+
 def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_columns: list[str]) -> dict[str, tuple[str, str]]:
     source_cols = set(source_columns)
     target_cols = set(target_columns)
@@ -278,6 +294,11 @@ def _resolve_attributes(job: JobConfig, compare_pairs: dict[str, tuple[str, str]
     return {name: pair for name, pair in compare_pairs.items() if name not in excluded and pair[0] not in excluded and pair[1] not in excluded}
 
 
+def _resolve_reference_attributes(job: JobConfig, compare_pairs: dict[str, tuple[str, str]]):
+    excluded = set(job.exclude_attributes)
+    return {name: pair for name, pair in compare_pairs.items() if name in excluded or pair[0] in excluded or pair[1] in excluded}
+
+
 def _resolve_candidate_column(mapping: dict[str, str], side: str, available_columns: set[str]) -> str | None:
     direct = mapping.get(side)
     if direct:
@@ -289,7 +310,7 @@ def _resolve_candidate_column(mapping: dict[str, str], side: str, available_colu
     return None
 
 
-def _compare_rows(job, source_id, target_id, source_row, target_row, attributes, normalize_config, artifacts, sql_row=None):
+def _compare_rows(job, source_id, target_id, source_row, target_row, attributes, reference_attributes, normalize_config, artifacts, sql_row=None):
     diff_attributes: list[str] = []
     source_values: dict[str, str] = {}
     target_values: dict[str, str] = {}
@@ -322,6 +343,8 @@ def _compare_rows(job, source_id, target_id, source_row, target_row, attributes,
         if has_diff:
             diff_attributes.append(logical_name)
             summary.diff_count += 1
+    source_values.update(_select_reference_output_values(source_row, reference_attributes, 0))
+    target_values.update(_select_reference_output_values(target_row, reference_attributes, 1))
     result_type = "MATCH" if not diff_attributes else "DIFF"
     return ResultRecord(job.name, result_type, source_id, target_id, source_values, target_values, diff_attributes)
 

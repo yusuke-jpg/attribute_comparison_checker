@@ -109,6 +109,24 @@ class ComparerTests(unittest.TestCase):
         normalized = app._normalize_full_path("./input/content", True)
         self.assertTrue(Path(normalized).is_absolute())
 
+    def test_gui_build_run_summary_lines_reads_overall_outputs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output_dir = Path(tmp)
+            (output_dir / "overall_summary.csv").write_text(
+                '"job_name","result_count","match_count","diff_count","source_only_count","target_only_count","error_count"\n'
+                '"content","10","8","1","1","0","2"\n',
+                encoding="utf-8",
+            )
+            (output_dir / "overall_error_summary.csv").write_text(
+                '"job_name","error_code","count"\n'
+                '"content","BOTH_REVISION_CONTENT_MISSING","2"\n',
+                encoding="utf-8",
+            )
+            lines = ComparisonToolApp._build_run_summary_lines(output_dir)
+            self.assertIn("処理結果サマリ", lines)
+            self.assertIn("  content: result=10 match=8 diff=1 source_only=1 target_only=0 error=2", lines)
+            self.assertIn("  content: BOTH_REVISION_CONTENT_MISSING=2", lines)
+
     def test_parse_documentum_dump_classifies_single_and_repeat_attributes(self) -> None:
         dump_text = (
             "USER ATTRIBUTES\n\n"
@@ -248,6 +266,37 @@ class ComparerTests(unittest.TestCase):
             )
             self.assertEqual(1, len(artifacts.results))
             self.assertFalse(any(error.error_code in {"SOURCE_ID_NOT_FOUND", "TARGET_ID_NOT_FOUND"} for error in artifacts.errors))
+
+    def test_excluded_attribute_is_output_as_ref_without_diff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source.csv"
+            target_path = root / "target.csv"
+            idcorr_path.write_text("Folder,0bSRC_1,0bTGT_1\n", encoding="utf-8")
+            source_path.write_text(
+                "r_object_id,object_name,r_creator_name\n"
+                "0bSRC_1,Folder A,user_src\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "r_object_id,object_name,r_creator_name\n"
+                "0bTGT_1,Folder A,user_tgt\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(name="folder_test", type="folder")
+            job.exclude_attributes = ["r_creator_name", "r_object_id"]
+            artifacts = run_standard_compare(
+                job,
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual([], artifacts.results[0].diff_attributes)
+            self.assertEqual("user_src", artifacts.results[0].source_values["ref_r_creator_name"])
+            self.assertEqual("user_tgt", artifacts.results[0].target_values["ref_r_creator_name"])
 
     def test_result_writer_normalizes_newlines_and_null_dates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
