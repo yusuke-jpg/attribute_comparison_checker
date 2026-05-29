@@ -48,7 +48,7 @@ def load_config(config_path: str | Path) -> AppConfig:
 
 def _load_merged_config_data(path: Path) -> dict:
     if path.name == "compare_config.local.yaml":
-        base_path = path.with_name("compare_config.yaml")
+        base_path = _resolve_base_config_path(path)
         base_data = yaml.safe_load(base_path.read_text(encoding="utf-8")) if base_path.exists() else {}
         local_data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
         return _deep_merge_dicts(base_data or {}, local_data or {})
@@ -58,6 +58,14 @@ def _load_merged_config_data(path: Path) -> dict:
         local_data = yaml.safe_load(local_path.read_text(encoding="utf-8")) or {}
         return _deep_merge_dicts(data, local_data)
     return data
+
+
+def _resolve_base_config_path(path: Path) -> Path:
+    base_path = path.with_name("compare_config.yaml")
+    if base_path.exists():
+        return base_path
+    legacy_base_path = path.parent.parent / "compare_config.yaml"
+    return legacy_base_path
 
 
 def _deep_merge_dicts(base: dict, override: dict) -> dict:

@@ -5,3 +5,4 @@ __pycache__/
 output/
 input/**/*.csv
 compare_config.local.yaml
+config/compare_config.local.yaml

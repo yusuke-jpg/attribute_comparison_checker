@@ -7,9 +7,12 @@ import unittest
 from pathlib import Path
 
 from attribute_comparison_checker.cli import (
+    BASE_CONFIG_NAME,
+    CONFIG_DIR,
     DEFAULT_DOCUMENT_EXCLUDES,
     DEFAULT_DOCUMENT_MAPPINGS,
     DEFAULT_FOLDER_LIKE_EXCLUDES,
+    LOCAL_CONFIG_NAME,
     DEFAULT_MULTI_VALUE_ATTRIBUTES,
     _merge_job_defaults,
     default_config_path,
@@ -38,8 +41,26 @@ class ComparerTests(unittest.TestCase):
             cwd = Path.cwd()
             try:
                 os.chdir(tmp)
-                Path("compare_config.local.yaml").write_text("output:\n  base_dir: ./output\ncomparison_jobs: []\nidcorr:\n  file: ./input/idcorr.csv\n", encoding="utf-8")
-                self.assertEqual("compare_config.local.yaml", default_config_path())
+                (Path(tmp) / CONFIG_DIR).mkdir()
+                (Path(tmp) / CONFIG_DIR / LOCAL_CONFIG_NAME).write_text(
+                    "output:\n  base_dir: ./output\ncomparison_jobs: []\nidcorr:\n  file: ./input/idcorr.csv\n",
+                    encoding="utf-8",
+                )
+                self.assertEqual(str(CONFIG_DIR / LOCAL_CONFIG_NAME), default_config_path())
+            finally:
+                os.chdir(cwd)
+
+    def test_default_config_path_falls_back_to_config_directory_base_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path.cwd()
+            try:
+                os.chdir(tmp)
+                (Path(tmp) / CONFIG_DIR).mkdir()
+                (Path(tmp) / CONFIG_DIR / BASE_CONFIG_NAME).write_text(
+                    "output:\n  base_dir: ./output\ncomparison_jobs: []\nidcorr:\n  file: ./input/idcorr.csv\n",
+                    encoding="utf-8",
+                )
+                self.assertEqual(str(CONFIG_DIR / BASE_CONFIG_NAME), default_config_path())
             finally:
                 os.chdir(cwd)
 

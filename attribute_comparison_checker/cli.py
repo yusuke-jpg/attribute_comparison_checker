@@ -46,12 +46,22 @@ DEFAULT_FOLDER_LIKE_OPTIONS = {
     "multi_value_attributes": DEFAULT_MULTI_VALUE_ATTRIBUTES,
 }
 
+CONFIG_DIR = Path("config")
+BASE_CONFIG_NAME = "compare_config.yaml"
+LOCAL_CONFIG_NAME = "compare_config.local.yaml"
+
 
 def default_config_path() -> str:
-    local_path = Path("compare_config.local.yaml")
-    if local_path.exists():
-        return str(local_path)
-    return "compare_config.yaml"
+    candidates = [
+        CONFIG_DIR / LOCAL_CONFIG_NAME,
+        Path(LOCAL_CONFIG_NAME),
+        CONFIG_DIR / BASE_CONFIG_NAME,
+        Path(BASE_CONFIG_NAME),
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate)
+    return str(CONFIG_DIR / BASE_CONFIG_NAME)
 
 
 def main() -> int:

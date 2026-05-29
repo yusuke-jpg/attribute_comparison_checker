@@ -72,10 +72,11 @@ class ComparisonToolApp:
         footer.grid(row=1, column=0, sticky="ew")
         footer.columnconfigure(1, weight=1)
         ttk.Button(footer, text="設定読込", command=self.load_config_dialog).grid(row=0, column=0, padx=(0, 8))
-        ttk.Button(footer, text="設定保存", command=self.save_config_dialog).grid(row=0, column=1, sticky="w")
-        ttk.Label(footer, textvariable=self.status_var).grid(row=0, column=2, sticky="e")
+        ttk.Button(footer, text="設定保存", command=self.save_config).grid(row=0, column=1, sticky="w")
+        ttk.Button(footer, text="設定エクスポート", command=self.export_config_dialog).grid(row=0, column=2, padx=(8, 0), sticky="w")
+        ttk.Label(footer, textvariable=self.status_var).grid(row=0, column=3, sticky="e")
         self.run_button = ttk.Button(footer, text="実行", command=self.run_comparison)
-        self.run_button.grid(row=0, column=3, padx=(8, 0))
+        self.run_button.grid(row=0, column=4, padx=(8, 0))
 
     def _build_process_tab(self, frame: ttk.Frame) -> None:
         frame.columnconfigure(0, weight=1)
@@ -357,10 +358,15 @@ class ComparisonToolApp:
         if selected:
             self.load_config(Path(selected))
 
-    def save_config_dialog(self) -> None:
-        selected = filedialog.asksaveasfilename(defaultextension=".yaml", filetypes=[("YAML", "*.yaml *.yml")], initialfile=self.config_path.name, initialdir=str(self.config_path.parent))
+    def export_config_dialog(self) -> None:
+        selected = filedialog.asksaveasfilename(
+            defaultextension=".yaml",
+            filetypes=[("YAML", "*.yaml *.yml")],
+            initialfile=self.config_path.name,
+            initialdir=str(Path.home()),
+        )
         if selected:
-            self.save_config(Path(selected))
+            self.save_config(Path(selected), update_current_path=False)
 
     def load_config(self, path: Path) -> None:
         self.config_path = path.resolve()
@@ -370,12 +376,16 @@ class ComparisonToolApp:
         self.refresh_header_previews()
         self.status_var.set(f"設定読込: {self.config_path}")
 
-    def save_config(self, path: Path | None = None) -> None:
+    def save_config(self, path: Path | None = None, update_current_path: bool = True) -> None:
         self._apply_form_to_config()
         target = (path or self.config_path).resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(yaml.safe_dump(self.config_data, allow_unicode=True, sort_keys=False), encoding="utf-8")
-        self.config_path = target
-        self.status_var.set(f"設定保存: {self.config_path}")
+        if update_current_path:
+            self.config_path = target
+            self.status_var.set(f"設定保存: {self.config_path}")
+            return
+        self.status_var.set(f"設定エクスポート: {target}")
 
     def refresh_header_previews(self) -> None:
         self._apply_form_to_config()
