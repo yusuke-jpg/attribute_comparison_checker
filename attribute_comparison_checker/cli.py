@@ -4,6 +4,7 @@ import argparse
 import re
 from dataclasses import replace
 from pathlib import Path
+from time import perf_counter
 from typing import Callable
 
 from attribute_comparison_checker.config_loader import load_config
@@ -76,6 +77,7 @@ def main() -> int:
 def run_with_config(config_path: str | Path, logger: Callable[[str], None] | None = None) -> int:
     config = load_config(config_path)
     log = logger or (lambda message: None)
+    started_at = perf_counter()
     log(f"設定読込: {Path(config_path).resolve()}")
     idcorr = load_idcorr(config.idcorr)
     artifacts_by_job = {}
@@ -84,12 +86,22 @@ def run_with_config(config_path: str | Path, logger: Callable[[str], None] | Non
             log(f"スキップ: {job.name}")
             continue
         log(f"開始: {job.name}")
+        job_started_at = perf_counter()
         artifacts = _run_job(config.root_dir, job, idcorr, config.global_config.normalize, config.defaults_by_job_type)
+        elapsed = perf_counter() - job_started_at
         artifacts_by_job[job.name] = artifacts
         write_job_outputs(config.output.base_dir, job.name, artifacts, config.output.display_mode)
-        log(f"完了: {job.name} results={len(artifacts.results)} errors={len(artifacts.errors)} warnings={len(artifacts.warnings)}")
+        log(
+            f"完了: {job.name} "
+            f"results={len(artifacts.results)} "
+            f"errors={len(artifacts.errors)} "
+            f"warnings={len(artifacts.warnings)} "
+            f"elapsed={elapsed:.2f}s"
+        )
     write_overall_outputs(config.output.base_dir, artifacts_by_job, config.output.display_mode)
+    total_elapsed = perf_counter() - started_at
     log(f"出力先: {config.output.base_dir}")
+    log(f"全体処理時間: {total_elapsed:.2f}s")
     return 0
 
 
