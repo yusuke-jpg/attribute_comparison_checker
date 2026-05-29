@@ -19,6 +19,7 @@ from attribute_comparison_checker.idcorr_loader import load_idcorr
 from attribute_comparison_checker.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord
 from attribute_comparison_checker.normalizer import normalize_output_value
 from attribute_comparison_checker.result_writer import write_job_outputs
+from attribute_comparison_checker.result_writer import write_overall_outputs
 from attribute_comparison_checker.standard_compare import run_standard_compare
 from attribute_comparison_checker.vd_structure_compare import run_vd_structure_compare
 
@@ -250,6 +251,37 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual("legacy_object_id", rows[0]["detail_attribute"])
             self.assertEqual("r_object_id", rows[0]["detail_source_column"])
             self.assertEqual("att_legacy_object_id_2026", rows[0]["detail_target_column"])
+
+    def test_write_overall_outputs_creates_summary_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output_dir = Path(tmp)
+            artifacts_by_job = {
+                "content": JobArtifacts(
+                    results=[
+                        ResultRecord("content", "DIFF", "s1", "t1", {"title": "A"}, {"title": "B"}, ["title"]),
+                        ResultRecord("content", "SOURCE_ONLY", "s2", "", {"title": "C"}, {}, []),
+                    ],
+                    errors=[
+                        ErrorRecord("content", "DUPLICATE_SOURCE_CONTENT_KEY", "dup", source_id="s1", details={"missing_side": "source"}),
+                    ],
+                ),
+                "document": JobArtifacts(
+                    results=[ResultRecord("document", "MATCH", "d1", "d2", {"name": "X"}, {"name": "X"}, [])],
+                    errors=[],
+                ),
+            }
+            write_overall_outputs(output_dir, artifacts_by_job, "all")
+            self.assertTrue((output_dir / "overall_summary.csv").exists())
+            self.assertTrue((output_dir / "overall_error_summary.csv").exists())
+            self.assertTrue((output_dir / "overall_error_detail.csv").exists())
+            with (output_dir / "overall_error_summary.csv").open("r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual("content", rows[0]["job_name"])
+            self.assertEqual("DUPLICATE_SOURCE_CONTENT_KEY", rows[0]["error_code"])
+            with (output_dir / "overall_error_detail.csv").open("r", encoding="utf-8", newline="") as handle:
+                detail_rows = list(csv.DictReader(handle))
+            self.assertEqual("content", detail_rows[0]["job_name"])
+            self.assertEqual("source", detail_rows[0]["detail_missing_side"])
 
     def test_normalize_output_value_handles_nullish_date(self) -> None:
         self.assertEqual("", normalize_output_value("01/01/0001 00:00:00"))

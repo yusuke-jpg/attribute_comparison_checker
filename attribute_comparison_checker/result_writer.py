@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+from collections import Counter
 from pathlib import Path
 
 from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, JobArtifacts, ResultRecord
@@ -15,6 +16,13 @@ def write_job_outputs(base_dir: Path, job_name: str, artifacts: JobArtifacts, di
     _write_errors(job_dir / f"{job_name}_error.csv", artifacts.errors)
     _write_summary(job_dir / f"{job_name}_summary.csv", artifacts)
     _write_attribute_summary(job_dir / f"{job_name}_attribute_summary.csv", artifacts.attribute_summary)
+
+
+def write_overall_outputs(base_dir: Path, artifacts_by_job: dict[str, JobArtifacts], display_mode: str) -> None:
+    base_dir.mkdir(parents=True, exist_ok=True)
+    _write_overall_summary(base_dir / "overall_summary.csv", artifacts_by_job, display_mode)
+    _write_overall_error_summary(base_dir / "overall_error_summary.csv", artifacts_by_job)
+    _write_overall_error_detail(base_dir / "overall_error_detail.csv", artifacts_by_job)
 
 
 def _filter_results(results: list[ResultRecord], display_mode: str) -> list[ResultRecord]:
@@ -107,3 +115,59 @@ def _write_attribute_summary(path: Path, records: dict[str, AttributeSummaryReco
                     "diff_rate": f"{diff_rate:.6f}",
                 }
             )
+
+
+def _write_overall_summary(path: Path, artifacts_by_job: dict[str, JobArtifacts], display_mode: str) -> None:
+    header = ["job_name", "result_count", "match_count", "diff_count", "source_only_count", "target_only_count", "error_count"]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=header, quoting=csv.QUOTE_ALL)
+        writer.writeheader()
+        for job_name in sorted(artifacts_by_job):
+            artifacts = artifacts_by_job[job_name]
+            results = _filter_results(artifacts.results, display_mode)
+            counts = Counter(record.result_type for record in results)
+            writer.writerow(
+                {
+                    "job_name": normalize_output_value(job_name),
+                    "result_count": len(results),
+                    "match_count": counts.get("MATCH", 0),
+                    "diff_count": counts.get("DIFF", 0),
+                    "source_only_count": counts.get("SOURCE_ONLY", 0),
+                    "target_only_count": counts.get("TARGET_ONLY", 0),
+                    "error_count": len(artifacts.errors),
+                }
+            )
+
+
+def _write_overall_error_summary(path: Path, artifacts_by_job: dict[str, JobArtifacts]) -> None:
+    header = ["job_name", "error_code", "count"]
+    rows: list[dict[str, str | int]] = []
+    for job_name in sorted(artifacts_by_job):
+        counts = Counter(error.error_code for error in artifacts_by_job[job_name].errors)
+        for error_code, count in sorted(counts.items()):
+            rows.append({"job_name": normalize_output_value(job_name), "error_code": normalize_output_value(error_code), "count": count})
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=header, quoting=csv.QUOTE_ALL)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _write_overall_error_detail(path: Path, artifacts_by_job: dict[str, JobArtifacts]) -> None:
+    all_errors = [error for job_name in sorted(artifacts_by_job) for error in artifacts_by_job[job_name].errors]
+    detail_keys = sorted({key for record in all_errors for key in record.details})
+    header = ["job_name", "error_code", "message", "source_id", "target_id", "details", *[f"detail_{key}" for key in detail_keys]]
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=header, quoting=csv.QUOTE_ALL)
+        writer.writeheader()
+        for record in all_errors:
+            row = {
+                "job_name": normalize_output_value(record.job_name),
+                "error_code": normalize_output_value(record.error_code),
+                "message": normalize_output_value(record.message),
+                "source_id": normalize_output_value(record.source_id),
+                "target_id": normalize_output_value(record.target_id),
+                "details": normalize_output_value("|".join(f"{k}={v}" for k, v in sorted(record.details.items()))),
+            }
+            for key in detail_keys:
+                row[f"detail_{key}"] = normalize_output_value(str(record.details.get(key, "")))
+            writer.writerow(row)

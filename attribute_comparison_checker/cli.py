@@ -7,7 +7,7 @@ from typing import Callable
 from attribute_comparison_checker.config_loader import load_config
 from attribute_comparison_checker.content_compare import run_content_compare
 from attribute_comparison_checker.idcorr_loader import load_idcorr
-from attribute_comparison_checker.result_writer import write_job_outputs
+from attribute_comparison_checker.result_writer import write_job_outputs, write_overall_outputs
 from attribute_comparison_checker.standard_compare import run_standard_compare
 from attribute_comparison_checker.vd_structure_compare import run_vd_structure_compare
 
@@ -59,14 +59,17 @@ def run_with_config(config_path: str | Path, logger: Callable[[str], None] | Non
     log = logger or (lambda message: None)
     log(f"設定読込: {Path(config_path).resolve()}")
     idcorr = load_idcorr(config.idcorr)
+    artifacts_by_job = {}
     for job in config.comparison_jobs:
         if not job.enabled:
             log(f"スキップ: {job.name}")
             continue
         log(f"開始: {job.name}")
         artifacts = _run_job(config.root_dir, job, idcorr, config.global_config.normalize, config.defaults_by_job_type)
+        artifacts_by_job[job.name] = artifacts
         write_job_outputs(config.output.base_dir, job.name, artifacts, config.output.display_mode)
         log(f"完了: {job.name} results={len(artifacts.results)} errors={len(artifacts.errors)}")
+    write_overall_outputs(config.output.base_dir, artifacts_by_job, config.output.display_mode)
     log(f"出力先: {config.output.base_dir}")
     return 0
 
