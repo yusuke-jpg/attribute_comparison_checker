@@ -25,7 +25,7 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
                     "DUPLICATE_SOURCE_CONTENT_KEY",
                     "source側Content比較キーが重複",
                     source_id=key[0],
-                    details={"compare_key_parent_id": key[0], "rendition": key[1], "full_format": key[2], "missing_side": "source"},
+                    details={"compare_key_parent_id": key[0], "full_format": key[1], "missing_side": "source"},
                 )
             )
         for key in _find_duplicate_keys(connection, "target_content_expanded", "target_parent_id"):
@@ -35,7 +35,7 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
                     "DUPLICATE_TARGET_CONTENT_KEY",
                     "target側Content比較キーが重複",
                     target_id=key[0],
-                    details={"compare_key_parent_id": key[0], "rendition": key[1], "full_format": key[2], "missing_side": "target"},
+                    details={"compare_key_parent_id": key[0], "full_format": key[1], "missing_side": "target"},
                 )
             )
         for row in _find_missing_revision_content(connection):
@@ -69,7 +69,7 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
                     (
                         row
                         for row in matched_rows
-                        if (row["source_parent_id"], row.get("rendition", ""), row.get("full_format", "")) == key
+                        if (row["source_parent_id"], row.get("full_format", "")) == key
                     ),
                     None,
                 )
@@ -143,27 +143,27 @@ def _create_expanded_tables(connection) -> None:
     )
 
 
-def _load_content_index(connection, table_name: str, parent_column: str) -> dict[tuple[str, str, str], dict[str, str]]:
+def _load_content_index(connection, table_name: str, parent_column: str) -> dict[tuple[str, str], dict[str, str]]:
     rows = load_duckdb_rows(connection, f"select * from {quote_identifier(table_name)}")
-    indexed: dict[tuple[str, str, str], dict[str, str]] = {}
+    indexed: dict[tuple[str, str], dict[str, str]] = {}
     for row in rows:
-        key = (row[parent_column], row.get("rendition", ""), row.get("full_format", ""))
+        key = (row[parent_column], row.get("full_format", ""))
         if key not in indexed:
             indexed[key] = row
     return indexed
 
 
-def _find_duplicate_keys(connection, table_name: str, parent_column: str) -> list[tuple[str, str, str]]:
+def _find_duplicate_keys(connection, table_name: str, parent_column: str) -> list[tuple[str, str]]:
     rows = load_duckdb_rows(
         connection,
         f"""
-        select {quote_identifier(parent_column)} as parent_id, rendition, full_format
+        select {quote_identifier(parent_column)} as parent_id, full_format
         from {quote_identifier(table_name)}
-        group by 1, 2, 3
+        group by 1, 2
         having count(*) > 1
         """,
     )
-    return [(row["parent_id"], row.get("rendition", ""), row.get("full_format", "")) for row in rows]
+    return [(row["parent_id"], row.get("full_format", "")) for row in rows]
 
 
 def _find_missing_revision_content(connection) -> list[dict[str, str]]:
@@ -198,7 +198,7 @@ def _find_missing_revision_content(connection) -> list[dict[str, str]]:
 def _content_attributes(source_columns: list[str], target_columns: list[str]) -> list[str]:
     source_cols = set(source_columns)
     target_cols = set(target_columns)
-    excluded = {"r_object_id", "parent_id", "rendition"}
+    excluded = {"r_object_id", "parent_id"}
     return sorted((source_cols & target_cols) - excluded)
 
 
@@ -209,14 +209,12 @@ def _create_content_diff_table(connection, attributes: list[str]) -> None:
             create or replace temp table content_matched_with_diff as
             select
                 s.source_parent_id,
-                s.rendition,
                 s.full_format,
                 0 as sql_diff_attribute_count,
                 '' as sql_diff_attributes
             from source_content_expanded s
             inner join target_content_expanded t
                 on t.source_parent_id = s.source_parent_id
-               and coalesce(t.rendition, '') = coalesce(s.rendition, '')
                and coalesce(t.full_format, '') = coalesce(s.full_format, '')
             """
         )
@@ -243,13 +241,11 @@ def _create_content_diff_table(connection, attributes: list[str]) -> None:
         with diff_base as (
             select
                 s.source_parent_id,
-                s.rendition,
                 s.full_format,
                 {diff_sql}
             from source_content_expanded s
             inner join target_content_expanded t
                 on t.source_parent_id = s.source_parent_id
-               and coalesce(t.rendition, '') = coalesce(s.rendition, '')
                and coalesce(t.full_format, '') = coalesce(s.full_format, '')
         )
         select

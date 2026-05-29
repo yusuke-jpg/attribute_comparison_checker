@@ -459,7 +459,7 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual("MATCH", artifacts.results[0].result_type)
             self.assertEqual(0, len(artifacts.errors))
 
-    def test_content_compare_uses_full_format_in_compare_key(self) -> None:
+    def test_content_compare_uses_parent_and_full_format_in_compare_key(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             idcorr_path = root / "idcorr.csv"
@@ -487,6 +487,36 @@ class ComparerTests(unittest.TestCase):
             )
             self.assertEqual(2, len(artifacts.results))
             self.assertEqual(0, len(artifacts.errors))
+
+    def test_content_compare_treats_rendition_difference_as_diff_not_target_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source_content.csv"
+            target_path = root / "target_content.csv"
+            idcorr_path.write_text("Revision,SRC_DOC_1,TGT_DOC_1\n", encoding="utf-8")
+            source_path.write_text(
+                "r_object_id,parent_id,rendition,full_format,title\n"
+                "SRC_CNT_1,SRC_DOC_1,3,pdf,Content A\n"
+                "SRC_CNT_2,SRC_DOC_1,3,c2pdf,Content A\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "r_object_id,parent_id,rendition,full_format,title\n"
+                "TGT_CNT_1,TGT_DOC_1,2,pdf,Content A\n"
+                "TGT_CNT_2,TGT_DOC_1,2,c2pdf,Content A\n",
+                encoding="utf-8",
+            )
+            artifacts = run_content_compare(
+                JobConfig(name="content", type="content"),
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(2, len(artifacts.results))
+            self.assertTrue(all(item.result_type == "DIFF" for item in artifacts.results))
+            self.assertTrue(all("rendition" in item.diff_attributes for item in artifacts.results))
 
     def test_content_compare_reports_both_sides_missing_in_single_error(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
