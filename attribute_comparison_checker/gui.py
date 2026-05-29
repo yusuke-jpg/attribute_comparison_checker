@@ -521,6 +521,7 @@ class ComparisonToolApp:
     def _run_worker(self) -> None:
         try:
             run_with_config(self.config_path, logger=self._threadsafe_log)
+            self.root.after(0, self._append_run_summary)
             self.root.after(0, lambda: self.status_var.set("完了"))
         except Exception as exc:  # noqa: BLE001
             self.root.after(0, lambda: messagebox.showerror("実行エラー", str(exc)))
@@ -1032,6 +1033,42 @@ class ComparisonToolApp:
         self.log_widget.insert("end", message + "\n")
         self.log_widget.see("end")
         self.log_widget.configure(state="disabled")
+
+    def _append_run_summary(self) -> None:
+        output_dir = Path(self.path_vars["output.base_dir"].get().strip())
+        for line in self._build_run_summary_lines(output_dir):
+            self._append_log(line)
+
+    @staticmethod
+    def _build_run_summary_lines(output_dir: Path) -> list[str]:
+        summary_path = output_dir / "overall_summary.csv"
+        error_summary_path = output_dir / "overall_error_summary.csv"
+        if not summary_path.exists():
+            return ["処理サマリを読み込めませんでした。"]
+
+        lines = ["", "処理結果サマリ"]
+        with summary_path.open("r", encoding="utf-8", newline="") as handle:
+            for row in csv.DictReader(handle):
+                lines.append(
+                    "  "
+                    f"{row['job_name']}: "
+                    f"result={row['result_count']} "
+                    f"match={row['match_count']} "
+                    f"diff={row['diff_count']} "
+                    f"source_only={row['source_only_count']} "
+                    f"target_only={row['target_only_count']} "
+                    f"error={row['error_count']}"
+                )
+
+        if error_summary_path.exists():
+            with error_summary_path.open("r", encoding="utf-8", newline="") as handle:
+                error_rows = list(csv.DictReader(handle))
+            if error_rows:
+                lines.append("")
+                lines.append("エラー集計")
+                for row in error_rows:
+                    lines.append(f"  {row['job_name']}: {row['error_code']}={row['count']}")
+        return lines
 
     def _threadsafe_log(self, message: str) -> None:
         self.root.after(0, lambda: self._append_log(message))
