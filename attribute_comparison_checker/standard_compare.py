@@ -16,6 +16,8 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
         load_csv_into_duckdb(connection, "target_csv", target_path)
         id_type = "Revision" if job.type == "document" else "Folder"
         _register_idcorr_mapping(connection, idcorr, id_type, job.type)
+        if job.type == "document" or job.options.get("scope_idcorr_to_current_file"):
+            _scope_active_idcorr_to_current_file(connection)
         _create_standard_match_tables(connection, job.type)
         for duplicate_id in _find_duplicates(connection, "source_csv", "r_object_id"):
             artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id, details={"table": "source_csv", "key_column": "r_object_id"}))
@@ -80,6 +82,26 @@ def _register_idcorr_mapping(connection, idcorr: IdCorrMaps, id_type: str, job_t
             rows = [(source_id, target_id) for source_id, target_id in rows if source_id.lower().startswith("0b") and target_id.lower().startswith("0b")]
     if rows:
         connection.executemany("insert into active_idcorr values (?, ?)", rows)
+
+
+def _scope_active_idcorr_to_current_file(connection) -> None:
+    connection.execute(
+        """
+        create or replace temp table scoped_idcorr as
+        select distinct a.source_id, a.target_id
+        from active_idcorr a
+        where exists (
+            select 1
+            from source_csv s
+            where s.r_object_id = a.source_id
+        ) or exists (
+            select 1
+            from target_csv t
+            where t.r_object_id = a.target_id
+        )
+        """
+    )
+    connection.execute("create or replace temp table active_idcorr as select * from scoped_idcorr")
 
 
 def _create_standard_match_tables(connection, job_type: str) -> None:

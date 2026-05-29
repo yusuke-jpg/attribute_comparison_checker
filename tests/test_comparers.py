@@ -14,14 +14,16 @@ from attribute_comparison_checker.cli import (
     DEFAULT_FOLDER_LIKE_EXCLUDES,
     LOCAL_CONFIG_NAME,
     DEFAULT_MULTI_VALUE_ATTRIBUTES,
+    _multi_file_match_key,
     _merge_job_defaults,
+    _run_job,
     default_config_path,
 )
 from attribute_comparison_checker.config_loader import load_config
 from attribute_comparison_checker.content_compare import run_content_compare
 from attribute_comparison_checker.gui import ComparisonToolApp
 from attribute_comparison_checker.idcorr_loader import load_idcorr
-from attribute_comparison_checker.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord
+from attribute_comparison_checker.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord, WarningRecord
 from attribute_comparison_checker.normalizer import normalize_output_value
 from attribute_comparison_checker.result_writer import write_job_outputs
 from attribute_comparison_checker.result_writer import write_overall_outputs
@@ -124,6 +126,17 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual("source", source_name)
         self.assertEqual("target", target_name)
 
+    def test_gui_split_common_base_for_folder_dirs(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.config_path = Path.cwd() / "config" / "compare_config.yaml"
+        detail_dir, source_name, target_name = app._split_job_paths(
+            "folder",
+            {"source_dir": "./input/folder", "target_dir": "./input/folder"},
+        )
+        self.assertTrue(detail_dir.endswith("input\\folder") or detail_dir.endswith("input/folder"))
+        self.assertEqual("", source_name)
+        self.assertEqual("", target_name)
+
     def test_gui_normalize_full_path_resolves_relative_path(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.config_path = Path.cwd() / "compare_config.yaml"
@@ -134,19 +147,25 @@ class ComparerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             output_dir = Path(tmp)
             (output_dir / "overall_summary.csv").write_text(
-                '"job_name","result_count","match_count","diff_count","source_only_count","target_only_count","error_count"\n'
-                '"content","10","8","1","1","0","2"\n',
+                '"job_name","result_count","match_count","diff_count","source_only_count","target_only_count","error_count","warning_count"\n'
+                '"content","10","8","1","1","0","2","3"\n',
                 encoding="utf-8",
             )
             (output_dir / "overall_error_summary.csv").write_text(
                 '"job_name","error_code","count"\n'
-                '"content","BOTH_REVISION_CONTENT_MISSING","2"\n',
+                '"content","SOURCE_REVISION_CONTENT_MISSING","2"\n',
+                encoding="utf-8",
+            )
+            (output_dir / "overall_warning_summary.csv").write_text(
+                '"job_name","warning_code","count"\n'
+                '"content","BOTH_REVISION_CONTENT_MISSING","3"\n',
                 encoding="utf-8",
             )
             lines = ComparisonToolApp._build_run_summary_lines(output_dir)
             self.assertIn("処理結果サマリ", lines)
-            self.assertIn("  content: result=10 match=8 diff=1 source_only=1 target_only=0 error=2", lines)
-            self.assertIn("  content: BOTH_REVISION_CONTENT_MISSING=2", lines)
+            self.assertIn("  content: result=10 match=8 diff=1 source_only=1 target_only=0 error=2 warning=3", lines)
+            self.assertIn("  content: SOURCE_REVISION_CONTENT_MISSING=2", lines)
+            self.assertIn("  content: BOTH_REVISION_CONTENT_MISSING=3", lines)
 
     def test_parse_documentum_dump_classifies_single_and_repeat_attributes(self) -> None:
         dump_text = (
@@ -376,6 +395,9 @@ class ComparerTests(unittest.TestCase):
                     errors=[
                         ErrorRecord("content", "DUPLICATE_SOURCE_CONTENT_KEY", "dup", source_id="s1", details={"missing_side": "source"}),
                     ],
+                    warnings=[
+                        WarningRecord("content", "BOTH_REVISION_CONTENT_MISSING", "warn", source_id="s2", target_id="t2", details={"missing_side": "both"}),
+                    ],
                 ),
                 "document": JobArtifacts(
                     results=[ResultRecord("document", "MATCH", "d1", "d2", {"name": "X"}, {"name": "X"}, [])],
@@ -386,6 +408,8 @@ class ComparerTests(unittest.TestCase):
             self.assertTrue((output_dir / "overall_summary.csv").exists())
             self.assertTrue((output_dir / "overall_error_summary.csv").exists())
             self.assertTrue((output_dir / "overall_error_detail.csv").exists())
+            self.assertTrue((output_dir / "overall_warning_summary.csv").exists())
+            self.assertTrue((output_dir / "overall_warning_detail.csv").exists())
             with (output_dir / "overall_error_summary.csv").open("r", encoding="utf-8", newline="") as handle:
                 rows = list(csv.DictReader(handle))
             self.assertEqual("content", rows[0]["job_name"])
@@ -394,6 +418,14 @@ class ComparerTests(unittest.TestCase):
                 detail_rows = list(csv.DictReader(handle))
             self.assertEqual("content", detail_rows[0]["job_name"])
             self.assertEqual("source", detail_rows[0]["detail_missing_side"])
+            with (output_dir / "overall_warning_summary.csv").open("r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual("content", rows[0]["job_name"])
+            self.assertEqual("BOTH_REVISION_CONTENT_MISSING", rows[0]["warning_code"])
+            with (output_dir / "overall_warning_detail.csv").open("r", encoding="utf-8", newline="") as handle:
+                detail_rows = list(csv.DictReader(handle))
+            self.assertEqual("content", detail_rows[0]["job_name"])
+            self.assertEqual("both", detail_rows[0]["detail_missing_side"])
 
     def test_normalize_output_value_handles_nullish_date(self) -> None:
         self.assertEqual("", normalize_output_value("01/01/0001 00:00:00"))
@@ -480,9 +512,10 @@ class ComparerTests(unittest.TestCase):
                 load_idcorr(IdCorrConfig(file=idcorr_path)),
                 MultiValueNormalizeConfig(),
             )
-            self.assertEqual(1, len(artifacts.errors))
-            self.assertEqual("BOTH_REVISION_CONTENT_MISSING", artifacts.errors[0].error_code)
-            self.assertEqual("both", artifacts.errors[0].details["missing_side"])
+            self.assertEqual(0, len(artifacts.errors))
+            self.assertEqual(1, len(artifacts.warnings))
+            self.assertEqual("BOTH_REVISION_CONTENT_MISSING", artifacts.warnings[0].warning_code)
+            self.assertEqual("both", artifacts.warnings[0].details["missing_side"])
 
     def test_vd_structure_compare_matches_root_and_sort_seq(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -584,6 +617,49 @@ class ComparerTests(unittest.TestCase):
             )
             self.assertEqual(1, len(artifacts.results))
             self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual(0, len(artifacts.errors))
+
+    def test_multi_file_match_key_normalizes_source_target_stems(self) -> None:
+        self.assertEqual("SQL04_folder", _multi_file_match_key("SQL04_source_folder", "source_target_name"))
+        self.assertEqual("SQL04_folder", _multi_file_match_key("SQL04_target_folder", "source_target_name"))
+
+    def test_folder_can_run_multiple_csv_files_from_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            folder_dir = root / "folder"
+            folder_dir.mkdir()
+            idcorr_path.write_text(
+                "Folder,0b_source_04,0b_target_04\n"
+                "Folder,0b_source_05,0b_target_05\n",
+                encoding="utf-8",
+            )
+            (folder_dir / "SQL04_source_folder.csv").write_text(
+                "r_object_id,object_name\n0b_source_04,Folder 04\n",
+                encoding="utf-8",
+            )
+            (folder_dir / "SQL04_target_folder.csv").write_text(
+                "r_object_id,object_name\n0b_target_04,Folder 04\n",
+                encoding="utf-8",
+            )
+            (folder_dir / "SQL05_source_folder.csv").write_text(
+                "r_object_id,object_name\n0b_source_05,Folder 05\n",
+                encoding="utf-8",
+            )
+            (folder_dir / "SQL05_target_folder.csv").write_text(
+                "r_object_id,object_name\n0b_target_05,Folder 05\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(name="folder", type="folder", source_dir="./folder", target_dir="./folder")
+            artifacts = _run_job(
+                root,
+                job,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+                {},
+            )
+            self.assertEqual(2, len(artifacts.results))
+            self.assertTrue(all(item.result_type == "MATCH" for item in artifacts.results))
             self.assertEqual(0, len(artifacts.errors))
 
 

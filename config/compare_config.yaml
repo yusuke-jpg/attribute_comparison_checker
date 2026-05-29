@@ -494,8 +494,8 @@ comparison_jobs:
 - name: folder
   type: folder
   enabled: true
-  source: ./input/folder/SQL04_source_folder.csv
-  target: ./input/folder/SQL04_target_folder.csv
+  source_dir: ./input/folder
+  target_dir: ./input/folder
   exclude_attributes: []
   multi_value_attributes:
     standard: []

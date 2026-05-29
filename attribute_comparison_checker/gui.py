@@ -902,9 +902,11 @@ class ComparisonToolApp:
         return labels.get(job_name, job_name)
 
     def _split_job_paths(self, job_name: str, job: dict) -> tuple[str, str, str]:
-        if job_name == "document":
+        if job_name == "document" or (job_name == "folder" and (job.get("source_dir") or job.get("target_dir"))):
             source_dir = job.get("source_dir", "")
             target_dir = job.get("target_dir", "")
+            if source_dir and target_dir and Path(source_dir) == Path(target_dir):
+                return self._absolute_display_path(Path(source_dir)), "", ""
             return self._split_common_base(source_dir, target_dir)
         source = job.get("source", "")
         target = job.get("target", "")
@@ -926,7 +928,7 @@ class ComparisonToolApp:
         source_name = self.path_vars[f"{job_name}.source_name"].get().strip()
         target_name = self.path_vars[f"{job_name}.target_name"].get().strip()
 
-        if job_name == "document":
+        if job_name == "document" or (job_name == "folder" and not source_name and not target_name):
             self._set_or_delete(job, "source_dir", self._join_path(detail_dir, source_name))
             self._set_or_delete(job, "target_dir", self._join_path(detail_dir, target_name))
             job.pop("source", None)
@@ -1053,6 +1055,7 @@ class ComparisonToolApp:
     def _build_run_summary_lines(output_dir: Path) -> list[str]:
         summary_path = output_dir / "overall_summary.csv"
         error_summary_path = output_dir / "overall_error_summary.csv"
+        warning_summary_path = output_dir / "overall_warning_summary.csv"
         if not summary_path.exists():
             return ["処理サマリを読み込めませんでした。"]
 
@@ -1067,7 +1070,8 @@ class ComparisonToolApp:
                     f"diff={row['diff_count']} "
                     f"source_only={row['source_only_count']} "
                     f"target_only={row['target_only_count']} "
-                    f"error={row['error_count']}"
+                    f"error={row['error_count']} "
+                    f"warning={row.get('warning_count', '0')}"
                 )
 
         if error_summary_path.exists():
@@ -1078,6 +1082,14 @@ class ComparisonToolApp:
                 lines.append("エラー集計")
                 for row in error_rows:
                     lines.append(f"  {row['job_name']}: {row['error_code']}={row['count']}")
+        if warning_summary_path.exists():
+            with warning_summary_path.open("r", encoding="utf-8", newline="") as handle:
+                warning_rows = list(csv.DictReader(handle))
+            if warning_rows:
+                lines.append("")
+                lines.append("ワーニング集計")
+                for row in warning_rows:
+                    lines.append(f"  {row['job_name']}: {row['warning_code']}={row['count']}")
         return lines
 
     def _threadsafe_log(self, message: str) -> None:

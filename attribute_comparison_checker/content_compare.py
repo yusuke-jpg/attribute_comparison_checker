@@ -4,7 +4,7 @@ from pathlib import Path
 
 from attribute_comparison_checker.csv_loader import load_csv_into_duckdb, load_duckdb_rows
 from attribute_comparison_checker.duckdb_loader import create_connection, fetch_column_names, quote_identifier
-from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord
+from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord, WarningRecord
 from attribute_comparison_checker.normalizer import normalize_scalar, values_equal
 
 
@@ -40,14 +40,14 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
             )
         for row in _find_missing_revision_content(connection):
             if row["missing_side"] == "both":
-                artifacts.errors.append(
-                    ErrorRecord(
+                artifacts.warnings.append(
+                    WarningRecord(
                         job.name,
                         "BOTH_REVISION_CONTENT_MISSING",
                         "idcorr Revisionは存在するが、source/targetの両方に対応するContentが存在しない",
                         source_id=row["source_id"],
                         target_id=row["target_id"],
-                        details={"missing_side": "both", "idcorr_type": "Revision"},
+                        details={"missing_side": "both", "idcorr_type": "Revision", "severity": "warning"},
                     )
                 )
             elif row["missing_side"] == "source":

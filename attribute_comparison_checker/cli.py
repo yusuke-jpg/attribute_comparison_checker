@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import re
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
@@ -85,7 +87,7 @@ def run_with_config(config_path: str | Path, logger: Callable[[str], None] | Non
         artifacts = _run_job(config.root_dir, job, idcorr, config.global_config.normalize, config.defaults_by_job_type)
         artifacts_by_job[job.name] = artifacts
         write_job_outputs(config.output.base_dir, job.name, artifacts, config.output.display_mode)
-        log(f"完了: {job.name} results={len(artifacts.results)} errors={len(artifacts.errors)}")
+        log(f"完了: {job.name} results={len(artifacts.results)} errors={len(artifacts.errors)} warnings={len(artifacts.warnings)}")
     write_overall_outputs(config.output.base_dir, artifacts_by_job, config.output.display_mode)
     log(f"出力先: {config.output.base_dir}")
     return 0
@@ -94,9 +96,11 @@ def run_with_config(config_path: str | Path, logger: Callable[[str], None] | Non
 def _run_job(root_dir: Path, job, idcorr, normalize_config, defaults_by_job_type):
     _merge_job_defaults(job, defaults_by_job_type.get(job.type, {}))
     if job.type == "document":
-        return _run_document_job(root_dir, job, idcorr, normalize_config)
+        return _run_multi_file_standard_job(root_dir, job, idcorr, normalize_config, DEFAULT_DOCUMENT_OPTIONS, "same_name")
     if job.type in {"cabinet", "folder"}:
         _merge_job_defaults(job, DEFAULT_FOLDER_LIKE_OPTIONS)
+        if job.type == "folder" and job.source_dir and job.target_dir:
+            return _run_multi_file_standard_job(root_dir, job, idcorr, normalize_config, None, "source_target_name")
         return run_standard_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
     if job.type == "content":
         return run_content_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
@@ -105,20 +109,27 @@ def _run_job(root_dir: Path, job, idcorr, normalize_config, defaults_by_job_type
     raise ValueError(f"Unsupported job type: {job.type}")
 
 
-def _run_document_job(root_dir: Path, job, idcorr, normalize_config):
+def _run_multi_file_standard_job(root_dir: Path, job, idcorr, normalize_config, defaults: dict | None, match_mode: str):
     from attribute_comparison_checker.models import JobArtifacts
 
     source_dir = (root_dir / job.source_dir).resolve()
     target_dir = (root_dir / job.target_dir).resolve()
     artifacts = JobArtifacts()
     base_name = job.name
-    _merge_job_defaults(job, DEFAULT_DOCUMENT_OPTIONS)
-    for source_file in sorted(source_dir.glob("*.csv")):
-        target_file = target_dir / source_file.name
-        if not target_file.exists():
+    if defaults:
+        _merge_job_defaults(job, defaults)
+    target_candidates = sorted(target_dir.glob("*.csv"))
+    source_candidates = sorted(source_dir.glob("*.csv"))
+    if match_mode == "source_target_name":
+        source_candidates = [path for path in source_candidates if "_source_" in path.stem.lower()]
+        target_candidates = [path for path in target_candidates if "_target_" in path.stem.lower()]
+    target_files = {_multi_file_match_key(path.stem, match_mode): path for path in target_candidates}
+    for source_file in source_candidates:
+        target_file = target_files.get(_multi_file_match_key(source_file.stem, match_mode))
+        if target_file is None or not target_file.exists():
             continue
-        file_job = job
-        file_job.name = f"{base_name}_{source_file.stem}"
+        file_job = replace(job, name=f"{base_name}_{source_file.stem}", options=dict(job.options))
+        file_job.options["scope_idcorr_to_current_file"] = True
         partial = run_standard_compare(file_job, source_file, target_file, idcorr, normalize_config)
         artifacts.results.extend(partial.results)
         artifacts.errors.extend(partial.errors)
@@ -127,8 +138,15 @@ def _run_document_job(root_dir: Path, job, idcorr, normalize_config):
             if summary is not value:
                 summary.compared_count += value.compared_count
                 summary.diff_count += value.diff_count
-    job.name = base_name
     return artifacts
+
+
+def _multi_file_match_key(stem: str, match_mode: str) -> str:
+    if match_mode == "same_name":
+        return stem
+    if match_mode == "source_target_name":
+        return re.sub(r"(^|_)target(_|$)|(^|_)source(_|$)", "_", stem).strip("_")
+    raise ValueError(f"Unsupported match mode: {match_mode}")
 
 
 def _merge_job_defaults(job, defaults: dict) -> None:

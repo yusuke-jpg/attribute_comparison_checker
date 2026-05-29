@@ -72,6 +72,16 @@ class ErrorRecord:
 
 
 @dataclass(slots=True)
+class WarningRecord:
+    job_name: str
+    warning_code: str
+    message: str
+    source_id: str = ""
+    target_id: str = ""
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(slots=True)
 class ResultRecord:
     job_name: str
     result_type: str
@@ -94,4 +104,5 @@ class AttributeSummaryRecord:
 class JobArtifacts:
     results: list[ResultRecord] = field(default_factory=list)
     errors: list[ErrorRecord] = field(default_factory=list)
+    warnings: list[WarningRecord] = field(default_factory=list)
     attribute_summary: dict[str, AttributeSummaryRecord] = field(default_factory=dict)
