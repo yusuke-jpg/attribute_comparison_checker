@@ -14,6 +14,7 @@ from attribute_comparison_checker.cli import default_config_path, run_with_confi
 
 
 JOB_NAMES = ["document", "content", "vd_structure", "cabinet", "folder"]
+MULTI_FILE_JOB_NAMES = {"document", "cabinet", "folder"}
 
 
 class ComparisonToolApp:
@@ -129,6 +130,27 @@ class ComparisonToolApp:
             self._build_job_path_group(group, job_name)
 
     def _build_job_path_group(self, frame: ttk.LabelFrame, job_name: str) -> None:
+        if job_name in MULTI_FILE_JOB_NAMES:
+            source_dir_var = tk.StringVar()
+            target_dir_var = tk.StringVar()
+            csv_condition_var = tk.StringVar()
+            self.path_vars[f"{job_name}.source_dir"] = source_dir_var
+            self.path_vars[f"{job_name}.target_dir"] = target_dir_var
+            self.path_vars[f"{job_name}.csv_condition"] = csv_condition_var
+
+            ttk.Label(frame, text="移行元フォルダ").grid(row=0, column=0, sticky="w", pady=4)
+            ttk.Entry(frame, textvariable=source_dir_var).grid(row=0, column=1, sticky="ew", padx=8)
+            ttk.Button(frame, text="参照", command=lambda v=source_dir_var: self._choose_path(v, True)).grid(row=0, column=2, sticky="ew")
+
+            ttk.Label(frame, text="移行先フォルダ").grid(row=1, column=0, sticky="w", pady=4)
+            ttk.Entry(frame, textvariable=target_dir_var).grid(row=1, column=1, sticky="ew", padx=8)
+            ttk.Button(frame, text="参照", command=lambda v=target_dir_var: self._choose_path(v, True)).grid(row=1, column=2, sticky="ew")
+
+            ttk.Label(frame, text="対象CSVファイル条件").grid(row=2, column=0, sticky="w", pady=4)
+            ttk.Entry(frame, textvariable=csv_condition_var).grid(row=2, column=1, columnspan=2, sticky="ew", padx=8)
+            ttk.Label(frame, text="glob形式。空欄時は *.csv、例: SQL0*_*.csv").grid(row=3, column=1, columnspan=2, sticky="w", padx=8)
+            return
+
         detail_var = tk.StringVar()
         source_var = tk.StringVar()
         target_var = tk.StringVar()
@@ -411,7 +433,7 @@ class ComparisonToolApp:
 
     def _load_headers_for_job(self, job: dict, is_source: bool) -> list[str]:
         path_value = ""
-        if job.get("type") == "document":
+        if job.get("type") in MULTI_FILE_JOB_NAMES:
             path_value = job.get("source_dir" if is_source else "target_dir", "")
             if not path_value:
                 return []
@@ -420,7 +442,13 @@ class ComparisonToolApp:
                 directory = (self.config_path.parent / directory).resolve()
             if not directory.exists():
                 return []
-            csv_files = sorted(directory.glob("*.csv"))
+            pattern = (job.get("csv_file_condition") or "*.csv").strip() or "*.csv"
+            csv_files = sorted(directory.glob(pattern))
+            if job.get("type") in {"cabinet", "folder"}:
+                token = "_source_" if is_source else "_target_"
+                filtered = [path for path in csv_files if token in path.stem.lower()]
+                if filtered:
+                    csv_files = filtered
             if not csv_files:
                 return []
             return self._read_csv_headers(csv_files[0])
@@ -451,10 +479,16 @@ class ComparisonToolApp:
         jobs_by_name = {job["name"]: job for job in self.config_data.get("comparison_jobs", [])}
         for job_name in JOB_NAMES:
             job = jobs_by_name.get(job_name, {})
-            detail_dir, source_name, target_name = self._split_job_paths(job_name, job)
-            self.path_vars[f"{job_name}.detail_dir"].set(detail_dir)
-            self.path_vars[f"{job_name}.source_name"].set(source_name)
-            self.path_vars[f"{job_name}.target_name"].set(target_name)
+            if job_name in MULTI_FILE_JOB_NAMES:
+                source_dir, target_dir, csv_condition = self._split_multi_file_job_paths(job_name, job)
+                self.path_vars[f"{job_name}.source_dir"].set(source_dir)
+                self.path_vars[f"{job_name}.target_dir"].set(target_dir)
+                self.path_vars[f"{job_name}.csv_condition"].set(csv_condition)
+            else:
+                detail_dir, source_name, target_name = self._split_job_paths(job_name, job)
+                self.path_vars[f"{job_name}.detail_dir"].set(detail_dir)
+                self.path_vars[f"{job_name}.source_name"].set(source_name)
+                self.path_vars[f"{job_name}.target_name"].set(target_name)
         for job_name, var in self.job_enabled_vars.items():
             job = jobs_by_name.get(job_name, {})
             effective_job = self._effective_job_settings(job_name, job)
@@ -500,7 +534,10 @@ class ComparisonToolApp:
             if job_name == "vd_structure":
                 job["type"] = "vd_structure"
             job["enabled"] = bool(enabled_var.get())
-            self._apply_job_paths_to_config(job_name, job)
+            if job_name in MULTI_FILE_JOB_NAMES:
+                self._apply_multi_file_job_paths_to_config(job_name, job)
+            else:
+                self._apply_job_paths_to_config(job_name, job)
             job_defaults = self._job_defaults(job_name)
             default_standard, default_custom = self._get_multi_value_sections(job_defaults.get("multi_value_attributes", {}))
             if job_name in {"document", "cabinet", "folder"}:
@@ -901,13 +938,19 @@ class ComparisonToolApp:
         }
         return labels.get(job_name, job_name)
 
+    def _split_multi_file_job_paths(self, job_name: str, job: dict) -> tuple[str, str, str]:
+        source_dir = job.get("source_dir", "")
+        target_dir = job.get("target_dir", "")
+        if not source_dir and job.get("source"):
+            source_dir = str(Path(job.get("source", "")).parent)
+        if not target_dir and job.get("target"):
+            target_dir = str(Path(job.get("target", "")).parent)
+        source_dir = self._absolute_display_path(Path(source_dir)) if source_dir else ""
+        target_dir = self._absolute_display_path(Path(target_dir)) if target_dir else ""
+        csv_condition = (job.get("csv_file_condition") or "").strip()
+        return source_dir, target_dir, csv_condition
+
     def _split_job_paths(self, job_name: str, job: dict) -> tuple[str, str, str]:
-        if job_name == "document" or (job_name == "folder" and (job.get("source_dir") or job.get("target_dir"))):
-            source_dir = job.get("source_dir", "")
-            target_dir = job.get("target_dir", "")
-            if source_dir and target_dir and Path(source_dir) == Path(target_dir):
-                return self._absolute_display_path(Path(source_dir)), "", ""
-            return self._split_common_base(source_dir, target_dir)
         source = job.get("source", "")
         target = job.get("target", "")
         return self._split_common_base(source, target)
@@ -928,17 +971,22 @@ class ComparisonToolApp:
         source_name = self.path_vars[f"{job_name}.source_name"].get().strip()
         target_name = self.path_vars[f"{job_name}.target_name"].get().strip()
 
-        if job_name == "document" or (job_name == "folder" and not source_name and not target_name):
-            self._set_or_delete(job, "source_dir", self._join_path(detail_dir, source_name))
-            self._set_or_delete(job, "target_dir", self._join_path(detail_dir, target_name))
-            job.pop("source", None)
-            job.pop("target", None)
-            return
-
         self._set_or_delete(job, "source", self._join_path(detail_dir, source_name))
         self._set_or_delete(job, "target", self._join_path(detail_dir, target_name))
         job.pop("source_dir", None)
         job.pop("target_dir", None)
+        job.pop("csv_file_condition", None)
+
+    def _apply_multi_file_job_paths_to_config(self, job_name: str, job: dict) -> None:
+        source_dir = self._normalize_full_path(self.path_vars[f"{job_name}.source_dir"].get().strip(), True)
+        target_dir = self._normalize_full_path(self.path_vars[f"{job_name}.target_dir"].get().strip(), True)
+        csv_condition = self.path_vars[f"{job_name}.csv_condition"].get().strip()
+
+        self._set_or_delete(job, "source_dir", source_dir)
+        self._set_or_delete(job, "target_dir", target_dir)
+        self._set_or_delete(job, "csv_file_condition", csv_condition)
+        job.pop("source", None)
+        job.pop("target", None)
 
     @staticmethod
     def _join_path(directory: str, name: str) -> str:

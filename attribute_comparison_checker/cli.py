@@ -99,7 +99,7 @@ def _run_job(root_dir: Path, job, idcorr, normalize_config, defaults_by_job_type
         return _run_multi_file_standard_job(root_dir, job, idcorr, normalize_config, DEFAULT_DOCUMENT_OPTIONS, "same_name")
     if job.type in {"cabinet", "folder"}:
         _merge_job_defaults(job, DEFAULT_FOLDER_LIKE_OPTIONS)
-        if job.type == "folder" and job.source_dir and job.target_dir:
+        if job.source_dir and job.target_dir:
             return _run_multi_file_standard_job(root_dir, job, idcorr, normalize_config, None, "source_target_name")
         return run_standard_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
     if job.type == "content":
@@ -114,12 +114,13 @@ def _run_multi_file_standard_job(root_dir: Path, job, idcorr, normalize_config, 
 
     source_dir = (root_dir / job.source_dir).resolve()
     target_dir = (root_dir / job.target_dir).resolve()
+    pattern = job.options.get("csv_file_condition", "*.csv") or "*.csv"
     artifacts = JobArtifacts()
     base_name = job.name
     if defaults:
         _merge_job_defaults(job, defaults)
-    target_candidates = sorted(target_dir.glob("*.csv"))
-    source_candidates = sorted(source_dir.glob("*.csv"))
+    target_candidates = sorted(target_dir.glob(pattern))
+    source_candidates = sorted(source_dir.glob(pattern))
     if match_mode == "source_target_name":
         source_candidates = [path for path in source_candidates if "_source_" in path.stem.lower()]
         target_candidates = [path for path in target_candidates if "_target_" in path.stem.lower()]

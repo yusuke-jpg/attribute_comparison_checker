@@ -453,6 +453,7 @@ comparison_jobs:
   enabled: true
   source_dir: ./input/document/source
   target_dir: ./input/document/target
+  csv_file_condition: "*.csv"
   exclude_attributes:
   - acl_name
   - acl_domain
@@ -484,8 +485,9 @@ comparison_jobs:
 - name: cabinet
   type: cabinet
   enabled: true
-  source: ./input/cabinet/SQL02_source_cabinet.csv
-  target: ./input/cabinet/SQL02_target_cabinet.csv
+  source_dir: ./input/cabinet
+  target_dir: ./input/cabinet
+  csv_file_condition: "*.csv"
   exclude_attributes: []
   multi_value_attributes:
     standard: []
@@ -496,6 +498,7 @@ comparison_jobs:
   enabled: true
   source_dir: ./input/folder
   target_dir: ./input/folder
+  csv_file_condition: "*.csv"
   exclude_attributes: []
   multi_value_attributes:
     standard: []

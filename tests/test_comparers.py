@@ -129,13 +129,13 @@ class ComparerTests(unittest.TestCase):
     def test_gui_split_common_base_for_folder_dirs(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.config_path = Path.cwd() / "config" / "compare_config.yaml"
-        detail_dir, source_name, target_name = app._split_job_paths(
+        source_dir, target_dir, csv_condition = app._split_multi_file_job_paths(
             "folder",
-            {"source_dir": "./input/folder", "target_dir": "./input/folder"},
+            {"source_dir": "./input/folder", "target_dir": "./input/folder", "csv_file_condition": "*.csv"},
         )
-        self.assertTrue(detail_dir.endswith("input\\folder") or detail_dir.endswith("input/folder"))
-        self.assertEqual("", source_name)
-        self.assertEqual("", target_name)
+        self.assertTrue(source_dir.endswith("input\\folder") or source_dir.endswith("input/folder"))
+        self.assertTrue(target_dir.endswith("input\\folder") or target_dir.endswith("input/folder"))
+        self.assertEqual("*.csv", csv_condition)
 
     def test_gui_normalize_full_path_resolves_relative_path(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
@@ -651,6 +651,45 @@ class ComparerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             job = JobConfig(name="folder", type="folder", source_dir="./folder", target_dir="./folder")
+            artifacts = _run_job(
+                root,
+                job,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+                {},
+            )
+            self.assertEqual(2, len(artifacts.results))
+            self.assertTrue(all(item.result_type == "MATCH" for item in artifacts.results))
+            self.assertEqual(0, len(artifacts.errors))
+
+    def test_cabinet_can_run_multiple_csv_files_from_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            cabinet_dir = root / "cabinet"
+            cabinet_dir.mkdir()
+            idcorr_path.write_text(
+                "Folder,0c_source_02,0c_target_02\n"
+                "Folder,0c_source_03,0c_target_03\n",
+                encoding="utf-8",
+            )
+            (cabinet_dir / "SQL02_source_cabinet.csv").write_text(
+                "r_object_id,object_name\n0c_source_02,Cabinet 02\n",
+                encoding="utf-8",
+            )
+            (cabinet_dir / "SQL02_target_cabinet.csv").write_text(
+                "r_object_id,object_name\n0c_target_02,Cabinet 02\n",
+                encoding="utf-8",
+            )
+            (cabinet_dir / "SQL03_source_cabinet.csv").write_text(
+                "r_object_id,object_name\n0c_source_03,Cabinet 03\n",
+                encoding="utf-8",
+            )
+            (cabinet_dir / "SQL03_target_cabinet.csv").write_text(
+                "r_object_id,object_name\n0c_target_03,Cabinet 03\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(name="cabinet", type="cabinet", source_dir="./cabinet", target_dir="./cabinet", options={"csv_file_condition": "*.csv"})
             artifacts = _run_job(
                 root,
                 job,
