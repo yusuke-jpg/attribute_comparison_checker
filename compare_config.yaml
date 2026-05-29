@@ -7,6 +7,313 @@ global:
       delimiter: '|'
       sort_items: true
       keep_duplicate_count: true
+  standard_attributes:
+    document:
+    - r_object_id
+    - object_name
+    - title
+    - subject
+    - authors
+    - keywords
+    - resolution_label
+    - owner_name
+    - owner_permit
+    - group_name
+    - group_permit
+    - world_permit
+    - log_entry
+    - acl_domain
+    - acl_name
+    - language_code
+    - is_private
+    - r_object_type
+    - r_creation_date
+    - r_modify_date
+    - r_modifier
+    - r_access_date
+    - r_composite_id
+    - r_composite_label
+    - r_component_label
+    - r_order_no
+    - r_link_cnt
+    - r_link_high_cnt
+    - r_frzn_assembly_cnt
+    - r_has_frzn_assembly
+    - r_is_virtual_doc
+    - r_page_cnt
+    - r_content_size
+    - r_lock_owner
+    - r_lock_date
+    - r_lock_machine
+    - r_version_label
+    - r_immutable_flag
+    - r_frozen_flag
+    - r_has_events
+    - r_creator_name
+    - r_is_public
+    - r_policy_id
+    - r_resume_state
+    - r_current_state
+    - r_alias_set_id
+    - r_full_content_size
+    - r_aspect_name
+    - r_folder_path
+    - a_application_type
+    - a_status
+    - a_is_hidden
+    - a_retention_date
+    - a_archive
+    - a_compound_architecture
+    - a_link_resolved
+    - a_content_type
+    - a_full_text
+    - a_storage_type
+    - a_special_app
+    - a_effective_date
+    - a_expiration_date
+    - a_publish_formats
+    - a_effective_label
+    - a_effective_flag
+    - a_category
+    - a_is_template
+    - a_controlling_app
+    - a_extended_properties
+    - a_is_signed
+    - a_last_review_date
+    - i_is_deleted
+    - i_reference_cnt
+    - i_has_folder
+    - i_folder_id
+    - i_contents_id
+    - i_cabinet_id
+    - i_antecedent_id
+    - i_chronicle_id
+    - i_latest_flag
+    - i_branch_cnt
+    - i_direct_dsc
+    - i_is_reference
+    - i_retain_until
+    - i_retainer_id
+    - i_partition
+    - i_is_replica
+    - i_vstamp
+    - i_ancestor_id
+    content:
+    - parent_id
+    - object_name
+    - rendition
+    - full_format
+    - r_object_id
+    - other_ticket
+    - i_partition
+    - i_is_replica
+    - content_size
+    - resolution
+    - x_range
+    - y_range
+    - z_range
+    - encoding
+    - loss
+    - transform_path
+    - is_offline
+    - is_archived
+    - index_format
+    - index_parent
+    - full_content_size
+    - other_file_size
+    - content_state
+    - r_content_hash
+    vd_structure:
+    - parent_id
+    - parent_name
+    - component_id
+    - component_name
+    - r_object_id
+    - version_label
+    - order_no
+    - use_node_ver_label
+    - follow_assembly
+    - copy_child
+    cabinet:
+    - r_object_id
+    - object_name
+    - title
+    - subject
+    - authors
+    - keywords
+    - resolution_label
+    - owner_name
+    - owner_permit
+    - group_name
+    - group_permit
+    - world_permit
+    - log_entry
+    - acl_domain
+    - acl_name
+    - language_code
+    - is_private
+    - r_object_type
+    - r_creation_date
+    - r_modify_date
+    - r_modifier
+    - r_access_date
+    - r_composite_id
+    - r_composite_label
+    - r_component_label
+    - r_order_no
+    - r_link_cnt
+    - r_link_high_cnt
+    - r_frzn_assembly_cnt
+    - r_has_frzn_assembly
+    - r_is_virtual_doc
+    - r_page_cnt
+    - r_content_size
+    - r_lock_owner
+    - r_lock_date
+    - r_lock_machine
+    - r_version_label
+    - r_immutable_flag
+    - r_frozen_flag
+    - r_has_events
+    - r_creator_name
+    - r_is_public
+    - r_policy_id
+    - r_resume_state
+    - r_current_state
+    - r_alias_set_id
+    - r_full_content_size
+    - r_aspect_name
+    - r_folder_path
+    - a_application_type
+    - a_status
+    - a_is_hidden
+    - a_retention_date
+    - a_archive
+    - a_compound_architecture
+    - a_link_resolved
+    - a_content_type
+    - a_full_text
+    - a_storage_type
+    - a_special_app
+    - a_effective_date
+    - a_expiration_date
+    - a_publish_formats
+    - a_effective_label
+    - a_effective_flag
+    - a_category
+    - a_is_template
+    - a_controlling_app
+    - a_extended_properties
+    - a_is_signed
+    - a_last_review_date
+    - i_is_deleted
+    - i_reference_cnt
+    - i_has_folder
+    - i_folder_id
+    - i_contents_id
+    - i_cabinet_id
+    - i_antecedent_id
+    - i_chronicle_id
+    - i_latest_flag
+    - i_branch_cnt
+    - i_direct_dsc
+    - i_is_reference
+    - i_retain_until
+    - i_retainer_id
+    - i_partition
+    - i_is_replica
+    - i_vstamp
+    - i_ancestor_id
+    folder:
+    - r_object_id
+    - object_name
+    - title
+    - subject
+    - authors
+    - keywords
+    - resolution_label
+    - owner_name
+    - owner_permit
+    - group_name
+    - group_permit
+    - world_permit
+    - log_entry
+    - acl_domain
+    - acl_name
+    - language_code
+    - r_object_type
+    - r_creation_date
+    - r_modify_date
+    - r_modifier
+    - r_access_date
+    - r_composite_id
+    - r_composite_label
+    - r_component_label
+    - r_order_no
+    - r_link_cnt
+    - r_link_high_cnt
+    - r_assembled_from_id
+    - r_frzn_assembly_cnt
+    - r_has_frzn_assembly
+    - r_is_virtual_doc
+    - r_page_cnt
+    - r_content_size
+    - r_lock_owner
+    - r_lock_date
+    - r_lock_machine
+    - r_version_label
+    - r_immutable_flag
+    - r_frozen_flag
+    - r_has_events
+    - r_creator_name
+    - r_is_public
+    - r_policy_id
+    - r_resume_state
+    - r_current_state
+    - r_alias_set_id
+    - r_full_content_size
+    - r_aspect_name
+    - r_folder_path
+    - a_application_type
+    - a_status
+    - a_is_hidden
+    - a_retention_date
+    - a_archive
+    - a_compound_architecture
+    - a_link_resolved
+    - a_content_type
+    - a_full_text
+    - a_storage_type
+    - a_special_app
+    - a_effective_date
+    - a_expiration_date
+    - a_publish_formats
+    - a_effective_label
+    - a_effective_flag
+    - a_category
+    - a_is_template
+    - a_controlling_app
+    - a_extended_properties
+    - a_is_signed
+    - a_last_review_date
+    - i_is_deleted
+    - i_reference_cnt
+    - i_has_folder
+    - i_folder_id
+    - i_contents_id
+    - i_cabinet_id
+    - i_antecedent_id
+    - i_chronicle_id
+    - i_latest_flag
+    - i_branch_cnt
+    - i_direct_dsc
+    - i_is_reference
+    - i_retain_until
+    - i_retainer_id
+    - i_partition
+    - i_is_replica
+    - i_vstamp
+    - i_ancestor_id
   defaults:
     document:
       exclude_attributes:
@@ -66,27 +373,7 @@ global:
         - att_route
         - att_species
         - att_study_phase
-      attribute_mappings:
-      - name: legacy_object_id
-        source: r_object_id
-        target_candidates:
-        - att_legacy_object_id
-        - att_legacy_object_id_2026
-      - name: legacy_modify_date
-        source: r_modify_date
-        target_candidates:
-        - att_legacy_modify_date
-        - att_legacy_modify_date_2026
-      - name: legacy_create_date
-        source: r_creation_date
-        target_candidates:
-        - att_legacy_creation_date
-        - att_legacy_create_date_2026
-      - name: legacy_modifier
-        source: r_modifier
-        target_candidates:
-        - att_legacy_modifier
-        - att_legacy_modifier_2026
+      attribute_mappings: []
     content:
       multi_value_attributes:
         standard:
@@ -167,25 +454,13 @@ comparison_jobs:
   source_dir: ./input/document/source
   target_dir: ./input/document/target
   exclude_attributes:
-  - custom_runtime_attr
   - acl_name
   - acl_domain
   multi_value_attributes:
     standard: []
-    custom: []
-  attribute_mappings:
-  - name: att_legacy_object_id_2026
-    source: r_object_id
-    target: att_legacy_object_id_2026
-  - name: att_legacy_modify_date_2026
-    source: r_modify_date
-    target: att_legacy_modify_date_2026
-  - name: att_legacy_create_date_2026
-    source: r_creation_date
-    target: att_legacy_create_date_2026
-  - name: legacy_modifier
-    source: r_modifier
-    target: att_legacy_modifier_2026
+    custom:
+    - folder_name
+  attribute_mappings: []
 - name: content
   type: content
   enabled: true

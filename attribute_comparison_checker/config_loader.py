@@ -16,7 +16,7 @@ from attribute_comparison_checker.models import (
 
 def load_config(config_path: str | Path) -> AppConfig:
     path = Path(config_path).resolve()
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    data = _load_merged_config_data(path)
     root_dir = path.parent
     idcorr_data = data.get("idcorr", {})
     global_data = data.get("global", {})
@@ -44,6 +44,30 @@ def load_config(config_path: str | Path) -> AppConfig:
         root_dir=root_dir,
         defaults_by_job_type=defaults_by_job_type,
     )
+
+
+def _load_merged_config_data(path: Path) -> dict:
+    if path.name == "compare_config.local.yaml":
+        base_path = path.with_name("compare_config.yaml")
+        base_data = yaml.safe_load(base_path.read_text(encoding="utf-8")) if base_path.exists() else {}
+        local_data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return _deep_merge_dicts(base_data or {}, local_data or {})
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    local_path = path.with_name("compare_config.local.yaml")
+    if path.name == "compare_config.yaml" and local_path.exists():
+        local_data = yaml.safe_load(local_path.read_text(encoding="utf-8")) or {}
+        return _deep_merge_dicts(data, local_data)
+    return data
+
+
+def _deep_merge_dicts(base: dict, override: dict) -> dict:
+    merged = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge_dicts(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def _build_job(data: dict) -> JobConfig:

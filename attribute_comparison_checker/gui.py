@@ -4,12 +4,13 @@ import csv
 import subprocess
 import threading
 import tkinter as tk
+from collections import OrderedDict
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import yaml
 
-from attribute_comparison_checker.cli import run_with_config
+from attribute_comparison_checker.cli import default_config_path, run_with_config
 
 
 JOB_NAMES = ["document", "content", "vd_structure", "cabinet", "folder"]
@@ -20,7 +21,7 @@ class ComparisonToolApp:
         self.root = root
         self.root.title("属性比較ツール")
         self.root.geometry("1220x820")
-        self.config_path = Path("compare_config.yaml").resolve()
+        self.config_path = Path(default_config_path()).resolve()
         self.config_data: dict = {}
         self.path_vars: dict[str, tk.StringVar] = {}
         self.job_enabled_vars: dict[str, tk.BooleanVar] = {}
@@ -30,6 +31,18 @@ class ComparisonToolApp:
         self.job_mapping_views: dict[str, ttk.Treeview] = {}
         self.job_mapping_models: dict[str, list[dict[str, str]]] = {}
         self.header_preview_widgets: dict[str, tk.Text] = {}
+        self.job_attribute_pool_views: dict[str, ttk.Treeview] = {}
+        self.job_attribute_pool_models: dict[str, list[str]] = {}
+        self.job_single_attribute_views: dict[str, ttk.Treeview] = {}
+        self.job_single_attribute_models: dict[str, list[str]] = {}
+        self.job_repeat_attribute_views: dict[str, ttk.Treeview] = {}
+        self.job_repeat_attribute_models: dict[str, list[str]] = {}
+        self.job_exclude_views: dict[str, ttk.Treeview] = {}
+        self.job_exclude_models: dict[str, list[str]] = {}
+        self.job_dump_classifications: dict[str, dict[str, str]] = {}
+        self.standard_attribute_models: dict[str, list[str]] = {}
+        self.standard_attribute_view: ttk.Treeview | None = None
+        self.standard_attribute_type_var = tk.StringVar(value="document")
         self.display_mode_var = tk.StringVar(value="diff_only")
         self.status_var = tk.StringVar(value="準備完了")
         self.mapping_dialog_vars: dict[str, tk.StringVar] = {}
@@ -148,12 +161,38 @@ class ComparisonToolApp:
 
         notebook = ttk.Notebook(frame)
         notebook.grid(row=1, column=0, sticky="nsew")
+        standard_frame = ttk.Frame(notebook, padding=8)
+        notebook.add(standard_frame, text="標準属性")
+        self._build_standard_attributes_tab(standard_frame)
         for job_name in JOB_NAMES:
             job_frame = ttk.Frame(notebook, padding=8)
             notebook.add(job_frame, text=job_name)
             self._build_job_settings(job_frame, job_name)
 
+    def _build_standard_attributes_tab(self, frame: ttk.Frame) -> None:
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(1, weight=1)
+        controls = ttk.Frame(frame)
+        controls.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        ttk.Label(controls, text="対象タイプ").grid(row=0, column=0, sticky="w")
+        types = ["document", "cabinet", "folder", "vd_structure", "content"]
+        selector = ttk.Combobox(controls, textvariable=self.standard_attribute_type_var, values=types, state="readonly", width=20)
+        selector.grid(row=0, column=1, sticky="w", padx=8)
+        selector.bind("<<ComboboxSelected>>", lambda _event: self._refresh_standard_attribute_view())
+        ttk.Button(controls, text="追加", command=self._add_standard_attribute).grid(row=0, column=2, padx=(8, 4))
+        ttk.Button(controls, text="削除", command=self._remove_standard_attribute).grid(row=0, column=3)
+
+        tree = ttk.Treeview(frame, columns=("attribute_name",), show="headings", height=18)
+        tree.heading("attribute_name", text="属性名")
+        tree.column("attribute_name", width=420, anchor="w")
+        tree.grid(row=1, column=0, sticky="nsew")
+        self.standard_attribute_view = tree
+
     def _build_job_settings(self, frame: ttk.Frame, job_name: str) -> None:
+        if job_name in {"document", "cabinet", "folder"}:
+            self._build_dump_job_settings(frame, job_name)
+            return
+
         frame.columnconfigure(0, weight=3)
         frame.columnconfigure(1, weight=2)
         frame.rowconfigure(1, weight=1)
@@ -201,6 +240,108 @@ class ComparisonToolApp:
         self.job_mapping_views[job_name] = tree
         self.job_mapping_models[job_name] = []
 
+    def _build_dump_job_settings(self, frame: ttk.Frame, job_name: str) -> None:
+        frame.columnconfigure(0, weight=2)
+        frame.columnconfigure(1, weight=0)
+        frame.columnconfigure(2, weight=2)
+        frame.rowconfigure(1, weight=1)
+        frame.rowconfigure(3, weight=1)
+
+        top_controls = ttk.Frame(frame)
+        top_controls.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        ttk.Button(top_controls, text="Documentum Dumpから属性読込", command=lambda job=job_name: self._open_dump_dialog(job)).grid(row=0, column=0, sticky="w")
+
+        pool_frame = ttk.LabelFrame(frame, text="属性一覧", padding=8)
+        pool_frame.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
+        pool_frame.columnconfigure(0, weight=1)
+        pool_frame.rowconfigure(0, weight=1)
+        pool_tree = ttk.Treeview(pool_frame, columns=("attribute_name",), show="headings", height=12)
+        pool_tree.heading("attribute_name", text="属性名")
+        pool_tree.column("attribute_name", width=260, anchor="w")
+        pool_tree.grid(row=0, column=0, sticky="nsew")
+        self.job_attribute_pool_views[job_name] = pool_tree
+        self.job_attribute_pool_models[job_name] = []
+        self.job_dump_classifications[job_name] = {}
+
+        move_frame = ttk.Frame(frame)
+        move_frame.grid(row=1, column=1, sticky="ns")
+        ttk.Button(move_frame, text=">> 単一", command=lambda job=job_name: self._move_attributes(job, "pool", "single")).grid(row=0, column=0, pady=(24, 4))
+        ttk.Button(move_frame, text="<< 単一", command=lambda job=job_name: self._move_attributes(job, "single", "pool")).grid(row=1, column=0, pady=4)
+        ttk.Button(move_frame, text=">> 繰返", command=lambda job=job_name: self._move_attributes(job, "pool", "repeat")).grid(row=2, column=0, pady=(24, 4))
+        ttk.Button(move_frame, text="<< 繰返", command=lambda job=job_name: self._move_attributes(job, "repeat", "pool")).grid(row=3, column=0, pady=4)
+        ttk.Button(move_frame, text="自動反映", command=lambda job=job_name: self._auto_assign_dump_attributes(job)).grid(row=4, column=0, pady=(24, 4))
+
+        right_frame = ttk.Frame(frame)
+        right_frame.grid(row=1, column=2, sticky="nsew")
+        right_frame.columnconfigure(0, weight=1)
+        right_frame.rowconfigure(0, weight=1)
+        right_frame.rowconfigure(1, weight=1)
+
+        single_frame = ttk.LabelFrame(right_frame, text="単一属性一覧", padding=8)
+        single_frame.grid(row=0, column=0, sticky="nsew", pady=(0, 8))
+        single_frame.columnconfigure(0, weight=1)
+        single_frame.rowconfigure(0, weight=1)
+        single_tree = ttk.Treeview(single_frame, columns=("attribute_name",), show="headings", height=8)
+        single_tree.heading("attribute_name", text="属性名")
+        single_tree.column("attribute_name", width=260, anchor="w")
+        single_tree.grid(row=0, column=0, sticky="nsew")
+        self.job_single_attribute_views[job_name] = single_tree
+        self.job_single_attribute_models[job_name] = []
+
+        repeat_frame = ttk.LabelFrame(right_frame, text="繰り返し属性一覧", padding=8)
+        repeat_frame.grid(row=1, column=0, sticky="nsew")
+        repeat_frame.columnconfigure(0, weight=1)
+        repeat_frame.rowconfigure(0, weight=1)
+        repeat_tree = ttk.Treeview(repeat_frame, columns=("attribute_name",), show="headings", height=8)
+        repeat_tree.heading("attribute_name", text="属性名")
+        repeat_tree.column("attribute_name", width=260, anchor="w")
+        repeat_tree.grid(row=0, column=0, sticky="nsew")
+        self.job_repeat_attribute_views[job_name] = repeat_tree
+        self.job_repeat_attribute_models[job_name] = []
+
+        bottom = ttk.Frame(frame)
+        bottom.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(8, 0))
+        bottom.columnconfigure(0, weight=1)
+        bottom.columnconfigure(1, weight=1)
+        bottom.rowconfigure(0, weight=1)
+
+        exclude_frame = ttk.LabelFrame(bottom, text="比較対象外一覧", padding=8)
+        exclude_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        exclude_frame.columnconfigure(0, weight=1)
+        exclude_frame.rowconfigure(1, weight=1)
+        exclude_tools = ttk.Frame(exclude_frame)
+        exclude_tools.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        ttk.Button(exclude_tools, text="追加", command=lambda job=job_name: self._open_attribute_picker(job, "exclude")).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(exclude_tools, text="削除", command=lambda job=job_name: self._remove_selected_attribute(job, "exclude")).grid(row=0, column=1)
+        exclude_tree = ttk.Treeview(exclude_frame, columns=("attribute_name",), show="headings", height=8)
+        exclude_tree.heading("attribute_name", text="属性名")
+        exclude_tree.column("attribute_name", width=260, anchor="w")
+        exclude_tree.grid(row=1, column=0, sticky="nsew")
+        self.job_exclude_views[job_name] = exclude_tree
+        self.job_exclude_models[job_name] = []
+
+        mapping_frame = ttk.LabelFrame(bottom, text="マッピング一覧", padding=8)
+        mapping_frame.grid(row=0, column=1, sticky="nsew")
+        mapping_frame.columnconfigure(0, weight=1)
+        mapping_frame.rowconfigure(1, weight=1)
+        mapping_tools = ttk.Frame(mapping_frame)
+        mapping_tools.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        ttk.Button(mapping_tools, text="追加", command=lambda job=job_name: self._open_mapping_dialog(job)).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(mapping_tools, text="編集", command=lambda job=job_name: self._edit_selected_mapping(job)).grid(row=0, column=1, padx=(0, 4))
+        ttk.Button(mapping_tools, text="削除", command=lambda job=job_name: self._remove_selected_mapping(job)).grid(row=0, column=2)
+        mapping_tree = ttk.Treeview(mapping_frame, columns=("name", "source", "target", "target_candidates"), show="headings", height=8)
+        mapping_tree.heading("name", text="name")
+        mapping_tree.heading("source", text="source")
+        mapping_tree.heading("target", text="target")
+        mapping_tree.heading("target_candidates", text="target_candidates")
+        mapping_tree.column("name", width=140, anchor="w")
+        mapping_tree.column("source", width=180, anchor="w")
+        mapping_tree.column("target", width=180, anchor="w")
+        mapping_tree.column("target_candidates", width=220, anchor="w")
+        mapping_tree.grid(row=1, column=0, sticky="nsew")
+        self.job_mapping_views[job_name] = mapping_tree
+        self.job_mapping_models[job_name] = []
+
     def _build_log_tab(self, frame: ttk.Frame) -> None:
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(0, weight=1)
@@ -240,6 +381,8 @@ class ComparisonToolApp:
         self._apply_form_to_config()
         jobs_by_name = {job["name"]: job for job in self.config_data.get("comparison_jobs", [])}
         for job_name in JOB_NAMES:
+            if job_name not in self.header_preview_widgets:
+                continue
             source_headers = self._load_headers_for_job(jobs_by_name.get(job_name, {}), True)
             target_headers = self._load_headers_for_job(jobs_by_name.get(job_name, {}), False)
             lines = [
@@ -294,6 +437,7 @@ class ComparisonToolApp:
         self.path_vars["idcorr.file"].set(self._resolve_config_path(self._get_nested(["idcorr", "file"], ""), False))
         self.path_vars["output.base_dir"].set(self._resolve_config_path(self._get_nested(["output", "base_dir"], ""), True))
         self.display_mode_var.set(self._get_nested(["output", "display_mode"], "diff_only"))
+        self._load_standard_attribute_models()
         jobs_by_name = {job["name"]: job for job in self.config_data.get("comparison_jobs", [])}
         for job_name in JOB_NAMES:
             job = jobs_by_name.get(job_name, {})
@@ -305,17 +449,40 @@ class ComparisonToolApp:
             job = jobs_by_name.get(job_name, {})
             effective_job = self._effective_job_settings(job_name, job)
             var.set(bool(job.get("enabled", True)))
-            self._set_text_lines(self.job_exclude_widgets[job_name], effective_job.get("exclude_attributes", []))
-            standard_attrs, custom_attrs = self._get_multi_value_sections(effective_job.get("multi_value_attributes", {}))
-            self._set_text_lines(self.job_multi_standard_widgets[job_name], standard_attrs)
-            self._set_text_lines(self.job_multi_custom_widgets[job_name], custom_attrs)
+            if job_name in {"document", "cabinet", "folder"}:
+                self.job_exclude_models[job_name] = list(effective_job.get("exclude_attributes", []))
+                self._refresh_attribute_table(self.job_exclude_views[job_name], self.job_exclude_models[job_name])
+                standard_attrs, custom_attrs = self._get_multi_value_sections(effective_job.get("multi_value_attributes", {}))
+                repeat_attrs = self._merge_lines(standard_attrs, custom_attrs)
+                known_attrs = self._ordered_unique(
+                    [
+                        *self.standard_attribute_models.get(job_name, []),
+                        *self.job_single_attribute_models.get(job_name, []),
+                        *repeat_attrs,
+                        *self.job_exclude_models[job_name],
+                        *[item.get("source", "") for item in effective_job.get("attribute_mappings", [])],
+                    ]
+                )
+                self.job_repeat_attribute_models[job_name] = repeat_attrs
+                self.job_single_attribute_models[job_name] = [attr for attr in known_attrs if attr and attr not in repeat_attrs]
+                self.job_attribute_pool_models[job_name] = []
+                self._refresh_attribute_table(self.job_single_attribute_views[job_name], self.job_single_attribute_models[job_name])
+                self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], self.job_repeat_attribute_models[job_name])
+                self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
+            else:
+                self._set_text_lines(self.job_exclude_widgets[job_name], effective_job.get("exclude_attributes", []))
+                standard_attrs, custom_attrs = self._get_multi_value_sections(effective_job.get("multi_value_attributes", {}))
+                self._set_text_lines(self.job_multi_standard_widgets[job_name], standard_attrs)
+                self._set_text_lines(self.job_multi_custom_widgets[job_name], custom_attrs)
             self.job_mapping_models[job_name] = list(effective_job.get("attribute_mappings", []))
             self._refresh_mapping_view(job_name)
+        self._refresh_standard_attribute_view()
 
     def _apply_form_to_config(self) -> None:
         self.config_data.setdefault("idcorr", {})["file"] = self._normalize_full_path(self.path_vars["idcorr.file"].get().strip(), False)
         self.config_data.setdefault("output", {})["base_dir"] = self._normalize_full_path(self.path_vars["output.base_dir"].get().strip(), True)
         self.config_data.setdefault("output", {})["display_mode"] = self.display_mode_var.get().strip()
+        self._save_standard_attribute_models()
         jobs = self.config_data.setdefault("comparison_jobs", [])
         jobs_by_name = {job["name"]: job for job in jobs}
         for job_name, enabled_var in self.job_enabled_vars.items():
@@ -325,10 +492,16 @@ class ComparisonToolApp:
             job["enabled"] = bool(enabled_var.get())
             self._apply_job_paths_to_config(job_name, job)
             job_defaults = self._job_defaults(job_name)
-            job["exclude_attributes"] = self._diff_lines(self._get_text_lines(self.job_exclude_widgets[job_name]), job_defaults.get("exclude_attributes", []))
             default_standard, default_custom = self._get_multi_value_sections(job_defaults.get("multi_value_attributes", {}))
-            current_standard = self._get_text_lines(self.job_multi_standard_widgets[job_name])
-            current_custom = self._get_text_lines(self.job_multi_custom_widgets[job_name])
+            if job_name in {"document", "cabinet", "folder"}:
+                job["exclude_attributes"] = self._diff_lines(self.job_exclude_models[job_name], job_defaults.get("exclude_attributes", []))
+                standard_attribute_set = set(self.standard_attribute_models.get(job_name, []))
+                current_standard = [attr for attr in self.job_repeat_attribute_models[job_name] if attr in standard_attribute_set]
+                current_custom = [attr for attr in self.job_repeat_attribute_models[job_name] if attr not in standard_attribute_set]
+            else:
+                job["exclude_attributes"] = self._diff_lines(self._get_text_lines(self.job_exclude_widgets[job_name]), job_defaults.get("exclude_attributes", []))
+                current_standard = self._get_text_lines(self.job_multi_standard_widgets[job_name])
+                current_custom = self._get_text_lines(self.job_multi_custom_widgets[job_name])
             job["multi_value_attributes"] = {
                 "standard": self._diff_lines(current_standard, default_standard),
                 "custom": self._diff_lines(current_custom, default_custom),
@@ -381,8 +554,12 @@ class ComparisonToolApp:
         dialog.transient(self.root)
         dialog.grab_set()
         dialog.columnconfigure(1, weight=1)
-        source_headers = self._load_headers_for_job(self._current_job_config(job_name), True)
-        target_headers = self._load_headers_for_job(self._current_job_config(job_name), False)
+        if job_name in {"document", "cabinet", "folder"}:
+            source_headers = self._combined_known_attributes(job_name)
+            target_headers = self._combined_known_attributes(job_name)
+        else:
+            source_headers = self._load_headers_for_job(self._current_job_config(job_name), True)
+            target_headers = self._load_headers_for_job(self._current_job_config(job_name), False)
         current = self.job_mapping_models[job_name][index] if index is not None else {"name": "", "source": "", "target": "", "target_candidates": []}
         name_var = tk.StringVar(value=current.get("name", ""))
         source_var = tk.StringVar(value=current.get("source", ""))
@@ -457,6 +634,247 @@ class ComparisonToolApp:
                     "|".join(item.get("target_candidates", [])),
                 ),
             )
+
+    def _refresh_attribute_table(self, tree: ttk.Treeview, values: list[str]) -> None:
+        tree.delete(*tree.get_children())
+        for index, value in enumerate(values):
+            tree.insert("", "end", iid=str(index), values=(value,))
+
+    def _selected_attribute_value(self, tree: ttk.Treeview, values: list[str]) -> str | None:
+        selection = tree.selection()
+        if not selection:
+            return None
+        index = int(selection[0])
+        if 0 <= index < len(values):
+            return values[index]
+        return None
+
+    def _move_attributes(self, job_name: str, source_kind: str, target_kind: str) -> None:
+        source_values = self._attribute_model(job_name, source_kind)
+        target_values = self._attribute_model(job_name, target_kind)
+        source_view = self._attribute_view(job_name, source_kind)
+        moved = [source_values[int(item_id)] for item_id in source_view.selection()]
+        if not moved:
+            return
+        remaining = [value for value in source_values if value not in moved]
+        updated_target = self._ordered_unique([*target_values, *moved])
+        self._set_attribute_model(job_name, source_kind, remaining)
+        self._set_attribute_model(job_name, target_kind, updated_target)
+        self._refresh_attribute_table(self._attribute_view(job_name, source_kind), remaining)
+        self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated_target)
+
+    def _attribute_model(self, job_name: str, kind: str) -> list[str]:
+        if kind == "pool":
+            return self.job_attribute_pool_models[job_name]
+        if kind == "single":
+            return self.job_single_attribute_models[job_name]
+        if kind == "repeat":
+            return self.job_repeat_attribute_models[job_name]
+        if kind == "exclude":
+            return self.job_exclude_models[job_name]
+        raise ValueError(kind)
+
+    def _set_attribute_model(self, job_name: str, kind: str, values: list[str]) -> None:
+        if kind == "pool":
+            self.job_attribute_pool_models[job_name] = values
+        elif kind == "single":
+            self.job_single_attribute_models[job_name] = values
+        elif kind == "repeat":
+            self.job_repeat_attribute_models[job_name] = values
+        elif kind == "exclude":
+            self.job_exclude_models[job_name] = values
+        else:
+            raise ValueError(kind)
+
+    def _attribute_view(self, job_name: str, kind: str) -> ttk.Treeview:
+        if kind == "pool":
+            return self.job_attribute_pool_views[job_name]
+        if kind == "single":
+            return self.job_single_attribute_views[job_name]
+        if kind == "repeat":
+            return self.job_repeat_attribute_views[job_name]
+        if kind == "exclude":
+            return self.job_exclude_views[job_name]
+        raise ValueError(kind)
+
+    def _auto_assign_dump_attributes(self, job_name: str) -> None:
+        classifications = self.job_dump_classifications.get(job_name, {})
+        if not classifications:
+            messagebox.showinfo("確認", "先に dump を読み込んでください。")
+            return
+        singles = list(self.job_single_attribute_models[job_name])
+        repeats = list(self.job_repeat_attribute_models[job_name])
+        pool = list(self.job_attribute_pool_models[job_name])
+        for attr, attr_type in classifications.items():
+            if attr in singles or attr in repeats:
+                continue
+            if attr_type == "repeat":
+                repeats.append(attr)
+            else:
+                singles.append(attr)
+            pool = [value for value in pool if value != attr]
+        self.job_single_attribute_models[job_name] = self._ordered_unique(singles)
+        self.job_repeat_attribute_models[job_name] = self._ordered_unique(repeats)
+        self.job_attribute_pool_models[job_name] = self._ordered_unique(pool)
+        self._refresh_attribute_table(self.job_single_attribute_views[job_name], self.job_single_attribute_models[job_name])
+        self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], self.job_repeat_attribute_models[job_name])
+        self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
+
+    def _open_dump_dialog(self, job_name: str) -> None:
+        dialog = tk.Toplevel(self.root)
+        dialog.title(f"{self._job_display_name(job_name)} dump読込")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.columnconfigure(0, weight=1)
+        dialog.rowconfigure(0, weight=1)
+        text = tk.Text(dialog, height=24, width=100)
+        text.grid(row=0, column=0, columnspan=2, sticky="nsew", padx=8, pady=8)
+
+        def load_dump() -> None:
+            try:
+                classifications = self._parse_documentum_dump(text.get("1.0", "end"))
+            except ValueError as exc:
+                messagebox.showerror("dump読込エラー", str(exc), parent=dialog)
+                return
+            self.job_dump_classifications[job_name] = classifications
+            existing = set(self.job_single_attribute_models[job_name]) | set(self.job_repeat_attribute_models[job_name])
+            pool = [attr for attr in classifications if attr not in existing]
+            self.job_attribute_pool_models[job_name] = self._ordered_unique(pool)
+            self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
+        ttk.Button(buttons, text="dump読込", command=load_dump).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(buttons, text="キャンセル", command=dialog.destroy).grid(row=0, column=1)
+
+    @staticmethod
+    def _parse_documentum_dump(dump_text: str) -> dict[str, str]:
+        lines = dump_text.splitlines()
+        started = False
+        classifications: OrderedDict[str, str] = OrderedDict()
+        for line in lines:
+            if not started:
+                if "object_name" in line:
+                    started = True
+                else:
+                    continue
+            if ":" not in line:
+                continue
+            before_colon = line.split(":", 1)[0]
+            attr_type = "repeat" if "]" in before_colon else "single"
+            if "]" in before_colon:
+                before_colon = before_colon.split("[", 1)[0]
+            attribute_name = before_colon.strip()
+            if not attribute_name:
+                continue
+            classifications.setdefault(attribute_name, attr_type)
+        if not started:
+            raise ValueError("object_name を含む行が見つかりません。")
+        if not classifications:
+            raise ValueError("dump から属性を取得できませんでした。")
+        return dict(classifications)
+
+    def _open_attribute_picker(self, job_name: str, target_kind: str) -> None:
+        dialog = tk.Toplevel(self.root)
+        dialog.title("属性追加")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.columnconfigure(1, weight=1)
+        values = self._combined_known_attributes(job_name)
+        selected_var = tk.StringVar()
+        ttk.Label(dialog, text="属性名").grid(row=0, column=0, sticky="w", padx=8, pady=8)
+        ttk.Combobox(dialog, textvariable=selected_var, values=values, width=50).grid(row=0, column=1, sticky="ew", padx=8, pady=8)
+
+        def add_value() -> None:
+            value = selected_var.get().strip()
+            if not value:
+                messagebox.showinfo("確認", "属性名を入力してください。", parent=dialog)
+                return
+            updated = self._ordered_unique([*self._attribute_model(job_name, target_kind), value])
+            self._set_attribute_model(job_name, target_kind, updated)
+            self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated)
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
+        ttk.Button(buttons, text="追加", command=add_value).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(buttons, text="キャンセル", command=dialog.destroy).grid(row=0, column=1)
+
+    def _remove_selected_attribute(self, job_name: str, target_kind: str) -> None:
+        view = self._attribute_view(job_name, target_kind)
+        values = self._attribute_model(job_name, target_kind)
+        selected = [values[int(item_id)] for item_id in view.selection()]
+        if not selected:
+            return
+        updated = [value for value in values if value not in selected]
+        self._set_attribute_model(job_name, target_kind, updated)
+        self._refresh_attribute_table(view, updated)
+
+    def _combined_known_attributes(self, job_name: str) -> list[str]:
+        return self._ordered_unique(
+            [
+                *self.job_single_attribute_models.get(job_name, []),
+                *self.job_repeat_attribute_models.get(job_name, []),
+                *self.job_attribute_pool_models.get(job_name, []),
+                *self.standard_attribute_models.get(job_name, []),
+            ]
+        )
+
+    def _load_standard_attribute_models(self) -> None:
+        raw = (((self.config_data.get("global") or {}).get("standard_attributes")) or {})
+        for job_name in JOB_NAMES:
+            self.standard_attribute_models[job_name] = list(raw.get(job_name, []) or [])
+
+    def _save_standard_attribute_models(self) -> None:
+        global_data = self.config_data.setdefault("global", {})
+        global_data["standard_attributes"] = {job_name: list(self.standard_attribute_models.get(job_name, [])) for job_name in JOB_NAMES}
+
+    def _refresh_standard_attribute_view(self) -> None:
+        if self.standard_attribute_view is None:
+            return
+        values = self.standard_attribute_models.get(self.standard_attribute_type_var.get(), [])
+        self._refresh_attribute_table(self.standard_attribute_view, values)
+
+    def _add_standard_attribute(self) -> None:
+        dialog = tk.Toplevel(self.root)
+        dialog.title("標準属性追加")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.columnconfigure(1, weight=1)
+        value_var = tk.StringVar()
+        ttk.Label(dialog, text="属性名").grid(row=0, column=0, sticky="w", padx=8, pady=8)
+        ttk.Entry(dialog, textvariable=value_var).grid(row=0, column=1, sticky="ew", padx=8, pady=8)
+
+        def add_value() -> None:
+            value = value_var.get().strip()
+            if not value:
+                messagebox.showinfo("確認", "属性名を入力してください。", parent=dialog)
+                return
+            job_name = self.standard_attribute_type_var.get()
+            self.standard_attribute_models[job_name] = self._ordered_unique([*self.standard_attribute_models.get(job_name, []), value])
+            self._refresh_standard_attribute_view()
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
+        ttk.Button(buttons, text="追加", command=add_value).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(buttons, text="キャンセル", command=dialog.destroy).grid(row=0, column=1)
+
+    def _remove_standard_attribute(self) -> None:
+        if self.standard_attribute_view is None:
+            return
+        job_name = self.standard_attribute_type_var.get()
+        values = self.standard_attribute_models.get(job_name, [])
+        selected = [values[int(item_id)] for item_id in self.standard_attribute_view.selection()]
+        if not selected:
+            return
+        self.standard_attribute_models[job_name] = [value for value in values if value not in selected]
+        self._refresh_standard_attribute_view()
+
+    @staticmethod
+    def _ordered_unique(values: list[str]) -> list[str]:
+        return [value for value in OrderedDict.fromkeys(v for v in values if v).keys()]
 
     def _job_defaults(self, job_name: str) -> dict:
         return (((self.config_data.get("global") or {}).get("defaults") or {}).get(job_name) or {})
@@ -630,6 +1048,7 @@ class ComparisonToolApp:
             var.set("")
         for var in self.job_enabled_vars.values():
             var.set(True)
+        self.standard_attribute_type_var.set("document")
         self.display_mode_var.set("diff_only")
         for widget in self.job_exclude_widgets.values():
             self._set_text_lines(widget, [])
@@ -639,11 +1058,25 @@ class ComparisonToolApp:
             self._set_text_lines(widget, [])
         for job_name in JOB_NAMES:
             self.job_mapping_models[job_name] = []
+            self.job_attribute_pool_models[job_name] = []
+            self.job_single_attribute_models[job_name] = []
+            self.job_repeat_attribute_models[job_name] = []
+            self.job_exclude_models[job_name] = []
+            self.job_dump_classifications[job_name] = {}
             self._refresh_mapping_view(job_name)
+            if job_name in self.job_attribute_pool_views:
+                self._refresh_attribute_table(self.job_attribute_pool_views[job_name], [])
+                self._refresh_attribute_table(self.job_single_attribute_views[job_name], [])
+                self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], [])
+                self._refresh_attribute_table(self.job_exclude_views[job_name], [])
         for widget in self.header_preview_widgets.values():
             widget.configure(state="normal")
             widget.delete("1.0", "end")
             widget.configure(state="disabled")
+        for job_name in JOB_NAMES:
+            self.standard_attribute_models[job_name] = []
+        if self.standard_attribute_view is not None:
+            self._refresh_attribute_table(self.standard_attribute_view, [])
 
     @staticmethod
     def _set_text_lines(widget: tk.Text, values: list[str]) -> None:

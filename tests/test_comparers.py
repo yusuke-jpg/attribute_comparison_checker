@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +12,7 @@ from attribute_comparison_checker.cli import (
     DEFAULT_FOLDER_LIKE_EXCLUDES,
     DEFAULT_MULTI_VALUE_ATTRIBUTES,
     _merge_job_defaults,
+    default_config_path,
 )
 from attribute_comparison_checker.config_loader import load_config
 from attribute_comparison_checker.content_compare import run_content_compare
@@ -30,6 +32,16 @@ class ComparerTests(unittest.TestCase):
             path = Path(tmp) / "sample.csv"
             path.write_text("col1,col2,col3\n1,2,3\n", encoding="utf-8")
             self.assertEqual(["col1", "col2", "col3"], ComparisonToolApp._read_csv_headers(path))
+
+    def test_default_config_path_prefers_local_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = Path.cwd()
+            try:
+                os.chdir(tmp)
+                Path("compare_config.local.yaml").write_text("output:\n  base_dir: ./output\ncomparison_jobs: []\nidcorr:\n  file: ./input/idcorr.csv\n", encoding="utf-8")
+                self.assertEqual("compare_config.local.yaml", default_config_path())
+            finally:
+                os.chdir(cwd)
 
     def test_document_default_mappings_include_target_candidates(self) -> None:
         legacy_mapping = next(item for item in DEFAULT_DOCUMENT_MAPPINGS if item["name"] == "legacy_object_id")
@@ -141,6 +153,36 @@ class ComparerTests(unittest.TestCase):
             config = load_config(config_path)
             self.assertEqual(["authors", "att_link_author"], config.defaults_by_job_type["document"]["multi_value_attributes"])
             self.assertEqual(["keywords", "att_link_qa"], config.comparison_jobs[0].multi_value_attributes)
+
+    def test_config_loader_merges_local_override_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base_path = Path(tmp) / "compare_config.yaml"
+            local_path = Path(tmp) / "compare_config.local.yaml"
+            base_path.write_text(
+                "idcorr:\n"
+                "  file: ./input/idcorr.csv\n"
+                "output:\n"
+                "  base_dir: ./output\n"
+                "comparison_jobs:\n"
+                "- name: content\n"
+                "  type: content\n"
+                "  source: ./input/content/default_source.csv\n"
+                "  target: ./input/content/default_target.csv\n",
+                encoding="utf-8",
+            )
+            local_path.write_text(
+                "output:\n"
+                "  base_dir: ./custom_output\n"
+                "comparison_jobs:\n"
+                "- name: content\n"
+                "  type: content\n"
+                "  source: ./input/content/local_source.csv\n"
+                "  target: ./input/content/local_target.csv\n",
+                encoding="utf-8",
+            )
+            config = load_config(base_path)
+            self.assertTrue(str(config.output.base_dir).endswith("custom_output"))
+            self.assertEqual("./input/content/local_source.csv", config.comparison_jobs[0].source)
 
     def test_standard_compare_handles_multi_value_match(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

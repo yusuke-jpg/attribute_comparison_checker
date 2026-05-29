@@ -47,9 +47,16 @@ DEFAULT_FOLDER_LIKE_OPTIONS = {
 }
 
 
+def default_config_path() -> str:
+    local_path = Path("compare_config.local.yaml")
+    if local_path.exists():
+        return str(local_path)
+    return "compare_config.yaml"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Attribute comparison tool")
-    parser.add_argument("-c", "--config", default="compare_config.yaml")
+    parser.add_argument("-c", "--config", default=default_config_path())
     args = parser.parse_args()
     return run_with_config(args.config)
 
