@@ -289,11 +289,13 @@ def _write_overall_text_summary(path: Path, artifacts_by_job: dict[str, JobArtif
         ]
         if diff_attributes:
             lines.append("  差異のある属性件数:")
+            total_diff_attribute_count = 0
             for record in diff_attributes:
+                total_diff_attribute_count += record.diff_count
                 lines.append(
-                    f"    - {record.attribute_name}: {record.diff_count}件 "
-                    f"(比較対象件数: {record.compared_count}件)"
+                    f"    - {record.attribute_name}: {record.diff_count}件"
                 )
+            lines.append(f"    - 合計: {total_diff_attribute_count}件")
         error_counts = Counter(error.error_code for error in artifacts.errors)
         if error_counts:
             lines.append("  エラー内訳:")
