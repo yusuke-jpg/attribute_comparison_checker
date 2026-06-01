@@ -10,10 +10,10 @@ from tkinter import filedialog, messagebox, ttk
 
 import yaml
 
-from attribute_comparison_checker.cli import default_config_path, run_with_config
+from attribute_comparison_checker.cli import BASE_CONFIG_NAME, CONFIG_DIR, LOCAL_CONFIG_NAME, default_config_path, run_with_config
 
 
-JOB_NAMES = ["document", "content", "vd_structure", "cabinet", "folder", "d2snapshot", "snapshot", "snapshot_structure"]
+JOB_NAMES = ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]
 MULTI_FILE_JOB_NAMES = {"document", "cabinet", "folder"}
 
 
@@ -43,7 +43,7 @@ class ComparisonToolApp:
         self.job_dump_classifications: dict[str, dict[str, str]] = {}
         self.standard_attribute_models: dict[str, list[str]] = {}
         self.standard_attribute_view: ttk.Treeview | None = None
-        self.standard_attribute_type_var = tk.StringVar(value="document")
+        self.standard_attribute_type_var = tk.StringVar(value="キャビネット")
         self.display_mode_var = tk.StringVar(value="diff_only")
         self.status_var = tk.StringVar(value="準備完了")
         self.mapping_dialog_vars: dict[str, tk.StringVar] = {}
@@ -60,13 +60,16 @@ class ComparisonToolApp:
 
         process_frame = ttk.Frame(notebook, padding=12)
         settings_frame = ttk.Frame(notebook, padding=12)
+        standard_frame = ttk.Frame(notebook, padding=12)
         log_frame = ttk.Frame(notebook, padding=12)
         notebook.add(process_frame, text="処理内容")
         notebook.add(settings_frame, text="設定")
+        notebook.add(standard_frame, text="標準属性")
         notebook.add(log_frame, text="実行ログ")
 
         self._build_process_tab(process_frame)
         self._build_settings_tab(settings_frame)
+        self._build_standard_attributes_tab(standard_frame)
         self._build_log_tab(log_frame)
 
         footer = ttk.Frame(self.root, padding=(8, 0, 8, 8))
@@ -114,8 +117,8 @@ class ComparisonToolApp:
         jobs_container.columnconfigure(0, weight=1)
         jobs_container.columnconfigure(1, weight=1)
 
-        left_jobs = ["document", "cabinet", "folder", "d2snapshot"]
-        right_jobs = ["content", "vd_structure", "snapshot", "snapshot_structure"]
+        left_jobs = ["cabinet", "folder", "document", "content"]
+        right_jobs = ["d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]
 
         for row_index, job_name in enumerate(left_jobs):
             group = ttk.LabelFrame(jobs_container, text=self._job_display_name(job_name), padding=12)
@@ -184,12 +187,9 @@ class ComparisonToolApp:
 
         notebook = ttk.Notebook(frame)
         notebook.grid(row=1, column=0, sticky="nsew")
-        standard_frame = ttk.Frame(notebook, padding=8)
-        notebook.add(standard_frame, text="標準属性")
-        self._build_standard_attributes_tab(standard_frame)
         for job_name in JOB_NAMES:
             job_frame = ttk.Frame(notebook, padding=8)
-            notebook.add(job_frame, text=job_name)
+            notebook.add(job_frame, text=self._job_display_name(job_name))
             self._build_job_settings(job_frame, job_name)
 
     def _build_standard_attributes_tab(self, frame: ttk.Frame) -> None:
@@ -198,7 +198,7 @@ class ComparisonToolApp:
         controls = ttk.Frame(frame)
         controls.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         ttk.Label(controls, text="対象タイプ").grid(row=0, column=0, sticky="w")
-        types = ["document", "cabinet", "folder", "vd_structure", "content", "d2snapshot", "snapshot", "snapshot_structure"]
+        types = [self._job_display_name(job_name) for job_name in JOB_NAMES]
         selector = ttk.Combobox(controls, textvariable=self.standard_attribute_type_var, values=types, state="readonly", width=20)
         selector.grid(row=0, column=1, sticky="w", padx=8)
         selector.bind("<<ComboboxSelected>>", lambda _event: self._refresh_standard_attribute_view())
@@ -212,7 +212,7 @@ class ComparisonToolApp:
         self.standard_attribute_view = tree
 
     def _build_job_settings(self, frame: ttk.Frame, job_name: str) -> None:
-        if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot"}:
+        if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"}:
             self._build_dump_job_settings(frame, job_name)
             return
 
@@ -393,7 +393,7 @@ class ComparisonToolApp:
     def load_config(self, path: Path) -> None:
         self.config_path = path.resolve()
         self._clear_form()
-        self.config_data = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}
+        self.config_data = self._load_effective_config_data(self.config_path)
         self._apply_config_to_form()
         self.refresh_header_previews()
         self.status_var.set(f"設定読込: {self.config_path}")
@@ -492,8 +492,8 @@ class ComparisonToolApp:
         for job_name, var in self.job_enabled_vars.items():
             job = jobs_by_name.get(job_name, {})
             effective_job = self._effective_job_settings(job_name, job)
-            var.set(bool(job.get("enabled", True)))
-            if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot"}:
+            var.set(True)
+            if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"}:
                 self.job_exclude_models[job_name] = list(effective_job.get("exclude_attributes", []))
                 self._refresh_attribute_table(self.job_exclude_views[job_name], self.job_exclude_models[job_name])
                 standard_attrs, custom_attrs = self._get_multi_value_sections(effective_job.get("multi_value_attributes", {}))
@@ -542,7 +542,7 @@ class ComparisonToolApp:
                 self._apply_job_paths_to_config(job_name, job)
             job_defaults = self._job_defaults(job_name)
             default_standard, default_custom = self._get_multi_value_sections(job_defaults.get("multi_value_attributes", {}))
-            if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot"}:
+            if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"}:
                 job["exclude_attributes"] = self._diff_lines(self.job_exclude_models[job_name], job_defaults.get("exclude_attributes", []))
                 standard_attribute_set = set(self.standard_attribute_models.get(job_name, []))
                 current_standard = [attr for attr in self.job_repeat_attribute_models[job_name] if attr in standard_attribute_set]
@@ -883,7 +883,8 @@ class ComparisonToolApp:
     def _refresh_standard_attribute_view(self) -> None:
         if self.standard_attribute_view is None:
             return
-        values = self.standard_attribute_models.get(self.standard_attribute_type_var.get(), [])
+        job_name = self._job_name_from_display_name(self.standard_attribute_type_var.get())
+        values = self.standard_attribute_models.get(job_name, [])
         self._refresh_attribute_table(self.standard_attribute_view, values)
 
     def _add_standard_attribute(self) -> None:
@@ -901,7 +902,7 @@ class ComparisonToolApp:
             if not value:
                 messagebox.showinfo("確認", "属性名を入力してください。", parent=dialog)
                 return
-            job_name = self.standard_attribute_type_var.get()
+            job_name = self._job_name_from_display_name(self.standard_attribute_type_var.get())
             self.standard_attribute_models[job_name] = self._ordered_unique([*self.standard_attribute_models.get(job_name, []), value])
             self._refresh_standard_attribute_view()
             dialog.destroy()
@@ -914,7 +915,7 @@ class ComparisonToolApp:
     def _remove_standard_attribute(self) -> None:
         if self.standard_attribute_view is None:
             return
-        job_name = self.standard_attribute_type_var.get()
+        job_name = self._job_name_from_display_name(self.standard_attribute_type_var.get())
         values = self.standard_attribute_models.get(job_name, [])
         selected = [values[int(item_id)] for item_id in self.standard_attribute_view.selection()]
         if not selected:
@@ -929,19 +930,50 @@ class ComparisonToolApp:
     def _job_defaults(self, job_name: str) -> dict:
         return (((self.config_data.get("global") or {}).get("defaults") or {}).get(job_name) or {})
 
+    def _load_effective_config_data(self, path: Path) -> dict:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if path.name != LOCAL_CONFIG_NAME:
+            return data
+        base_path = path.parent / BASE_CONFIG_NAME
+        if not base_path.exists() and path.parent.name != CONFIG_DIR:
+            candidate = path.parent / CONFIG_DIR / BASE_CONFIG_NAME
+            if candidate.exists():
+                base_path = candidate
+        if not base_path.exists():
+            return data
+        base_data = yaml.safe_load(base_path.read_text(encoding="utf-8")) or {}
+        return self._deep_merge_dicts(base_data, data)
+
+    @staticmethod
+    def _deep_merge_dicts(base: dict, override: dict) -> dict:
+        merged = dict(base)
+        for key, value in override.items():
+            if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                merged[key] = ComparisonToolApp._deep_merge_dicts(merged[key], value)
+            else:
+                merged[key] = value
+        return merged
+
     @staticmethod
     def _job_display_name(job_name: str) -> str:
         labels = {
-            "cabinet": "Cabinet",
-            "folder": "Folder",
-            "document": "Document",
-            "content": "Content",
-            "vd_structure": "VD Structure",
-            "d2snapshot": "D2Snapshot",
-            "snapshot": "Snapshot",
-            "snapshot_structure": "Snapshot Structure",
+            "cabinet": "キャビネット",
+            "folder": "フォルダ",
+            "document": "文書(VDも含む)",
+            "content": "コンテンツ",
+            "vd_structure": "VD構造",
+            "d2snapshot": "D2スナップショット",
+            "snapshot": "標準スナップショット",
+            "snapshot_structure": "スナップショット構造",
         }
         return labels.get(job_name, job_name)
+
+    @staticmethod
+    def _job_name_from_display_name(display_name: str) -> str:
+        for job_name in JOB_NAMES:
+            if ComparisonToolApp._job_display_name(job_name) == display_name:
+                return job_name
+        return display_name
 
     def _split_multi_file_job_paths(self, job_name: str, job: dict) -> tuple[str, str, str]:
         source_dir = job.get("source_dir", "")
@@ -1160,7 +1192,7 @@ class ComparisonToolApp:
             var.set("")
         for var in self.job_enabled_vars.values():
             var.set(True)
-        self.standard_attribute_type_var.set("document")
+        self.standard_attribute_type_var.set("キャビネット")
         self.display_mode_var.set("diff_only")
         for widget in self.job_exclude_widgets.values():
             self._set_text_lines(widget, [])
