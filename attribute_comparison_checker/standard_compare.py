@@ -14,7 +14,7 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
     try:
         load_csv_into_duckdb(connection, "source_csv", source_path)
         load_csv_into_duckdb(connection, "target_csv", target_path)
-        id_type = "Revision" if job.type == "document" else "Folder"
+        id_type = _resolve_idcorr_type(job.type)
         _register_idcorr_mapping(connection, idcorr, id_type, job.type)
         if job.type == "document" or job.options.get("scope_idcorr_to_current_file"):
             _scope_active_idcorr_to_current_file(connection)
@@ -24,9 +24,9 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
         for duplicate_id in _find_duplicates(connection, "target_csv", "r_object_id"):
             artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_ID", "target CSVでIDが重複", target_id=duplicate_id, details={"table": "target_csv", "key_column": "r_object_id"}))
         for row in _find_missing_mapping_rows(connection, "source"):
-            artifacts.errors.append(ErrorRecord(job.name, "SOURCE_ID_NOT_FOUND", "idcorrの移行前IDがsource CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "source", "idcorr_type": "Revision" if job.type == "document" else "Folder"}))
+            artifacts.errors.append(ErrorRecord(job.name, "SOURCE_ID_NOT_FOUND", "idcorrの移行前IDがsource CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "source", "idcorr_type": id_type}))
         for row in _find_missing_mapping_rows(connection, "target"):
-            artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "target", "idcorr_type": "Revision" if job.type == "document" else "Folder"}))
+            artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "target", "idcorr_type": id_type}))
         compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"))
         attributes = _resolve_attributes(job, compare_pairs)
         reference_attributes = _resolve_reference_attributes(job, compare_pairs)
@@ -82,6 +82,18 @@ def _register_idcorr_mapping(connection, idcorr: IdCorrMaps, id_type: str, job_t
             rows = [(source_id, target_id) for source_id, target_id in rows if source_id.lower().startswith("0b") and target_id.lower().startswith("0b")]
     if rows:
         connection.executemany("insert into active_idcorr values (?, ?)", rows)
+
+
+def _resolve_idcorr_type(job_type: str) -> str:
+    if job_type == "document":
+        return "Revision"
+    if job_type in {"cabinet", "folder"}:
+        return "Folder"
+    if job_type == "d2snapshot":
+        return "D2Snapshot"
+    if job_type == "snapshot":
+        return "legacySnapshot"
+    raise ValueError(f"Unsupported standard compare job type: {job_type}")
 
 
 def _scope_active_idcorr_to_current_file(connection) -> None:

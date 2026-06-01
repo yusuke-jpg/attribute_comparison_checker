@@ -11,6 +11,7 @@ from attribute_comparison_checker.config_loader import load_config
 from attribute_comparison_checker.content_compare import run_content_compare
 from attribute_comparison_checker.idcorr_loader import load_idcorr
 from attribute_comparison_checker.result_writer import write_job_outputs, write_overall_outputs
+from attribute_comparison_checker.snapshot_structure_compare import run_snapshot_structure_compare
 from attribute_comparison_checker.standard_compare import run_standard_compare
 from attribute_comparison_checker.vd_structure_compare import run_vd_structure_compare
 
@@ -118,6 +119,10 @@ def _run_job(root_dir: Path, job, idcorr, normalize_config, defaults_by_job_type
         return run_content_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
     if job.type == "vd_structure":
         return run_vd_structure_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
+    if job.type in {"d2snapshot", "snapshot"}:
+        return run_standard_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
+    if job.type == "snapshot_structure":
+        return run_snapshot_structure_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
     raise ValueError(f"Unsupported job type: {job.type}")
 
 

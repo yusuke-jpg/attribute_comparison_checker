@@ -314,6 +314,196 @@ global:
     - i_is_replica
     - i_vstamp
     - i_ancestor_id
+    d2snapshot:
+    - r_object_id
+    - r_object_type
+    - object_name
+    - title
+    - subject
+    - authors
+    - keywords
+    - resolution_label
+    - owner_name
+    - owner_permit
+    - group_name
+    - group_permit
+    - world_permit
+    - log_entry
+    - acl_domain
+    - acl_name
+    - language_code
+    - r_creation_date
+    - r_modify_date
+    - r_modifier
+    - r_access_date
+    - r_composite_id
+    - r_composite_label
+    - r_component_label
+    - r_order_no
+    - r_link_cnt
+    - r_link_high_cnt
+    - r_assembled_from_id
+    - r_frzn_assembly_cnt
+    - r_has_frzn_assembly
+    - r_is_virtual_doc
+    - r_page_cnt
+    - r_content_size
+    - r_lock_owner
+    - r_lock_date
+    - r_lock_machine
+    - r_version_label
+    - r_immutable_flag
+    - r_frozen_flag
+    - r_has_events
+    - r_creator_name
+    - r_is_public
+    - r_policy_id
+    - r_resume_state
+    - r_current_state
+    - r_alias_set_id
+    - r_full_content_size
+    - r_aspect_name
+    - a_application_type
+    - a_status
+    - a_is_hidden
+    - a_retention_date
+    - a_archive
+    - a_compound_architecture
+    - a_link_resolved
+    - a_content_type
+    - a_full_text
+    - a_storage_type
+    - a_special_app
+    - a_effective_date
+    - a_expiration_date
+    - a_publish_formats
+    - a_effective_label
+    - a_effective_flag
+    - a_category
+    - a_is_template
+    - a_controlling_app
+    - a_extended_properties
+    - a_is_signed
+    - a_last_review_date
+    - i_is_deleted
+    - i_reference_cnt
+    - i_has_folder
+    - i_folder_id
+    - i_contents_id
+    - i_cabinet_id
+    - i_antecedent_id
+    - i_chronicle_id
+    - i_latest_flag
+    - i_branch_cnt
+    - i_is_reference
+    - i_retain_until
+    - i_retainer_id
+    - i_partition
+    - i_is_replica
+    - i_vstamp
+    snapshot:
+    - r_object_id
+    - object_name
+    - title
+    - subject
+    - authors
+    - keywords
+    - resolution_label
+    - owner_name
+    - owner_permit
+    - group_name
+    - group_permit
+    - world_permit
+    - log_entry
+    - acl_domain
+    - acl_name
+    - language_code
+    - r_object_type
+    - r_creation_date
+    - r_modify_date
+    - r_modifier
+    - r_access_date
+    - r_composite_id
+    - r_composite_label
+    - r_component_label
+    - r_order_no
+    - r_link_cnt
+    - r_link_high_cnt
+    - r_assembled_from_id
+    - r_frzn_assembly_cnt
+    - r_has_frzn_assembly
+    - r_is_virtual_doc
+    - r_page_cnt
+    - r_content_size
+    - r_lock_owner
+    - r_lock_date
+    - r_lock_machine
+    - r_version_label
+    - r_immutable_flag
+    - r_frozen_flag
+    - r_has_events
+    - r_creator_name
+    - r_is_public
+    - r_policy_id
+    - r_resume_state
+    - r_current_state
+    - r_alias_set_id
+    - r_full_content_size
+    - r_aspect_name
+    - a_application_type
+    - a_status
+    - a_is_hidden
+    - a_retention_date
+    - a_archive
+    - a_compound_architecture
+    - a_link_resolved
+    - a_content_type
+    - a_full_text
+    - a_storage_type
+    - a_special_app
+    - a_effective_date
+    - a_expiration_date
+    - a_publish_formats
+    - a_effective_label
+    - a_effective_flag
+    - a_category
+    - a_is_template
+    - a_controlling_app
+    - a_extended_properties
+    - a_is_signed
+    - a_last_review_date
+    - i_is_deleted
+    - i_reference_cnt
+    - i_has_folder
+    - i_folder_id
+    - i_contents_id
+    - i_cabinet_id
+    - i_antecedent_id
+    - i_chronicle_id
+    - i_latest_flag
+    - i_branch_cnt
+    - i_direct_dsc
+    - i_is_reference
+    - i_retain_until
+    - i_retainer_id
+    - i_partition
+    - i_is_replica
+    - i_vstamp
+    snapshot_structure:
+    - snapshot_type
+    - book_id
+    - parent_id
+    - component_id
+    - component_chron_id
+    - order_no
+    - depth_no
+    - path_name
+    - r_object_id
+    - a_contain_type
+    - a_contain_desc
+    - i_partition
+    - i_is_replica
+    - i_vstamp
   defaults:
     document:
       exclude_attributes:
@@ -444,6 +634,67 @@ global:
         - i_retainer_id
         - i_ancestor_id
         custom: []
+    d2snapshot:
+      exclude_attributes:
+      - r_object_id
+      - acl_domain
+      - acl_name
+      - i_cabinet_id
+      - i_chronicle_id
+      - i_folder_id
+      - i_vstamp
+      - r_assembled_from_id
+      - r_creation_date
+      - r_modify_date
+      - r_creator_name
+      multi_value_attributes:
+        standard:
+        - authors
+        - keywords
+        - r_composite_id
+        - r_composite_label
+        - r_component_label
+        - r_order_no
+        - r_version_label
+        - r_aspect_name
+        - a_effective_date
+        - a_expiration_date
+        - a_publish_formats
+        - a_effective_label
+        - a_effective_flag
+        - a_extended_properties
+        - i_folder_id
+        - i_retainer_id
+        custom: []
+    snapshot:
+      exclude_attributes:
+      - r_object_id
+      multi_value_attributes:
+        standard:
+        - authors
+        - keywords
+        - r_composite_id
+        - r_composite_label
+        - r_component_label
+        - r_order_no
+        - r_version_label
+        - r_aspect_name
+        - a_effective_date
+        - a_expiration_date
+        - a_publish_formats
+        - a_effective_label
+        - a_effective_flag
+        - a_extended_properties
+        - i_folder_id
+        - i_retainer_id
+        custom: []
+    snapshot_structure:
+      exclude_attributes:
+      - component_chron_id
+      - r_object_id
+      multi_value_attributes:
+        standard: []
+        custom: []
 output:
   base_dir: ./output
   display_mode: all
@@ -499,6 +750,36 @@ comparison_jobs:
   source_dir: ./input/folder
   target_dir: ./input/folder
   csv_file_condition: "*.csv"
+  exclude_attributes: []
+  multi_value_attributes:
+    standard: []
+    custom: []
+  attribute_mappings: []
+- name: d2snapshot
+  type: d2snapshot
+  enabled: false
+  source: ./input/d2snapshot/SQL09_source_d2c_snapshot.csv
+  target: ./input/d2snapshot/SQL09_target_d2c_snapshot.csv
+  exclude_attributes: []
+  multi_value_attributes:
+    standard: []
+    custom: []
+  attribute_mappings: []
+- name: snapshot
+  type: snapshot
+  enabled: false
+  source: ./input/document/SQL10_source_dm_document.csv
+  target: ./input/document/SQL10_target_dm_document.csv
+  exclude_attributes: []
+  multi_value_attributes:
+    standard: []
+    custom: []
+  attribute_mappings: []
+- name: snapshot_structure
+  type: snapshot_structure
+  enabled: false
+  source: ./input/snapshot_structure/SQL08_source_snapshot_structure.csv
+  target: ./input/snapshot_structure/SQL08_target_snapshot_structure.csv
   exclude_attributes: []
   multi_value_attributes:
     standard: []

@@ -13,7 +13,7 @@ import yaml
 from attribute_comparison_checker.cli import default_config_path, run_with_config
 
 
-JOB_NAMES = ["document", "content", "vd_structure", "cabinet", "folder"]
+JOB_NAMES = ["document", "content", "vd_structure", "cabinet", "folder", "d2snapshot", "snapshot", "snapshot_structure"]
 MULTI_FILE_JOB_NAMES = {"document", "cabinet", "folder"}
 
 
@@ -114,8 +114,8 @@ class ComparisonToolApp:
         jobs_container.columnconfigure(0, weight=1)
         jobs_container.columnconfigure(1, weight=1)
 
-        left_jobs = ["document", "cabinet", "folder"]
-        right_jobs = ["content", "vd_structure"]
+        left_jobs = ["document", "cabinet", "folder", "d2snapshot"]
+        right_jobs = ["content", "vd_structure", "snapshot", "snapshot_structure"]
 
         for row_index, job_name in enumerate(left_jobs):
             group = ttk.LabelFrame(jobs_container, text=self._job_display_name(job_name), padding=12)
@@ -198,7 +198,7 @@ class ComparisonToolApp:
         controls = ttk.Frame(frame)
         controls.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         ttk.Label(controls, text="対象タイプ").grid(row=0, column=0, sticky="w")
-        types = ["document", "cabinet", "folder", "vd_structure", "content"]
+        types = ["document", "cabinet", "folder", "vd_structure", "content", "d2snapshot", "snapshot", "snapshot_structure"]
         selector = ttk.Combobox(controls, textvariable=self.standard_attribute_type_var, values=types, state="readonly", width=20)
         selector.grid(row=0, column=1, sticky="w", padx=8)
         selector.bind("<<ComboboxSelected>>", lambda _event: self._refresh_standard_attribute_view())
@@ -212,7 +212,7 @@ class ComparisonToolApp:
         self.standard_attribute_view = tree
 
     def _build_job_settings(self, frame: ttk.Frame, job_name: str) -> None:
-        if job_name in {"document", "cabinet", "folder"}:
+        if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot"}:
             self._build_dump_job_settings(frame, job_name)
             return
 
@@ -493,7 +493,7 @@ class ComparisonToolApp:
             job = jobs_by_name.get(job_name, {})
             effective_job = self._effective_job_settings(job_name, job)
             var.set(bool(job.get("enabled", True)))
-            if job_name in {"document", "cabinet", "folder"}:
+            if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot"}:
                 self.job_exclude_models[job_name] = list(effective_job.get("exclude_attributes", []))
                 self._refresh_attribute_table(self.job_exclude_views[job_name], self.job_exclude_models[job_name])
                 standard_attrs, custom_attrs = self._get_multi_value_sections(effective_job.get("multi_value_attributes", {}))
@@ -531,8 +531,10 @@ class ComparisonToolApp:
         jobs_by_name = {job["name"]: job for job in jobs}
         for job_name, enabled_var in self.job_enabled_vars.items():
             job = jobs_by_name.setdefault(job_name, {"name": job_name, "type": job_name})
-            if job_name == "vd_structure":
+            if job_name in {"vd_structure", "snapshot_structure"}:
                 job["type"] = "vd_structure"
+                if job_name == "snapshot_structure":
+                    job["type"] = "snapshot_structure"
             job["enabled"] = bool(enabled_var.get())
             if job_name in MULTI_FILE_JOB_NAMES:
                 self._apply_multi_file_job_paths_to_config(job_name, job)
@@ -540,7 +542,7 @@ class ComparisonToolApp:
                 self._apply_job_paths_to_config(job_name, job)
             job_defaults = self._job_defaults(job_name)
             default_standard, default_custom = self._get_multi_value_sections(job_defaults.get("multi_value_attributes", {}))
-            if job_name in {"document", "cabinet", "folder"}:
+            if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot"}:
                 job["exclude_attributes"] = self._diff_lines(self.job_exclude_models[job_name], job_defaults.get("exclude_attributes", []))
                 standard_attribute_set = set(self.standard_attribute_models.get(job_name, []))
                 current_standard = [attr for attr in self.job_repeat_attribute_models[job_name] if attr in standard_attribute_set]
@@ -602,7 +604,7 @@ class ComparisonToolApp:
         dialog.transient(self.root)
         dialog.grab_set()
         dialog.columnconfigure(1, weight=1)
-        if job_name in {"document", "cabinet", "folder"}:
+        if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot"}:
             source_headers = self._combined_known_attributes(job_name)
             target_headers = self._combined_known_attributes(job_name)
         else:
@@ -935,6 +937,9 @@ class ComparisonToolApp:
             "document": "Document",
             "content": "Content",
             "vd_structure": "VD Structure",
+            "d2snapshot": "D2Snapshot",
+            "snapshot": "Snapshot",
+            "snapshot_structure": "Snapshot Structure",
         }
         return labels.get(job_name, job_name)
 
