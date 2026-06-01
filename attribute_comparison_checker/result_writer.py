@@ -7,6 +7,28 @@ from pathlib import Path
 from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, JobArtifacts, ResultRecord, WarningRecord
 from attribute_comparison_checker.normalizer import normalize_output_value
 
+SUMMARY_JOB_ORDER = [
+    "cabinet",
+    "folder",
+    "document",
+    "content",
+    "d2snapshot",
+    "snapshot",
+    "vd_structure",
+    "snapshot_structure",
+]
+
+SUMMARY_JOB_LABELS = {
+    "cabinet": "キャビネット",
+    "folder": "フォルダ",
+    "document": "文書(VDも含む)",
+    "content": "コンテンツ",
+    "d2snapshot": "D2スナップショット",
+    "snapshot": "標準スナップショット",
+    "vd_structure": "VD構造",
+    "snapshot_structure": "スナップショット構造",
+}
+
 
 def write_job_outputs(base_dir: Path, job_name: str, artifacts: JobArtifacts, display_mode: str) -> None:
     job_dir = base_dir / job_name
@@ -26,6 +48,7 @@ def write_overall_outputs(base_dir: Path, artifacts_by_job: dict[str, JobArtifac
     _write_overall_error_detail(base_dir / "overall_error_detail.csv", artifacts_by_job)
     _write_overall_warning_summary(base_dir / "overall_warning_summary.csv", artifacts_by_job)
     _write_overall_warning_detail(base_dir / "overall_warning_detail.csv", artifacts_by_job)
+    _write_overall_text_summary(base_dir / "overall_result_summary.txt", artifacts_by_job, display_mode)
 
 
 def _filter_results(results: list[ResultRecord], display_mode: str) -> list[ResultRecord]:
@@ -238,3 +261,48 @@ def _write_overall_warning_detail(path: Path, artifacts_by_job: dict[str, JobArt
             for key in detail_keys:
                 row[f"detail_{key}"] = normalize_output_value(str(record.details.get(key, "")))
             writer.writerow(row)
+
+
+def _write_overall_text_summary(path: Path, artifacts_by_job: dict[str, JobArtifacts], display_mode: str) -> None:
+    lines: list[str] = []
+    lines.append("比較結果サマリ")
+    lines.append("")
+    ordered_job_names = [job_name for job_name in SUMMARY_JOB_ORDER if job_name in artifacts_by_job]
+    ordered_job_names.extend(sorted(job_name for job_name in artifacts_by_job if job_name not in SUMMARY_JOB_ORDER))
+    for job_name in ordered_job_names:
+        artifacts = artifacts_by_job[job_name]
+        results = _filter_results(artifacts.results, display_mode)
+        counts = Counter(record.result_type for record in results)
+        label = SUMMARY_JOB_LABELS.get(job_name, job_name)
+        lines.append(f"【{label}】")
+        lines.append("  レコード件数:")
+        lines.append(f"    - 比較対象レコード件数: {len(results)}")
+        lines.append(f"    - 一致レコード件数: {counts.get('MATCH', 0)}")
+        lines.append(f"    - 差異レコード件数: {counts.get('DIFF', 0)}")
+        lines.append(f"    - 移行元のみレコード件数: {counts.get('SOURCE_ONLY', 0)}")
+        lines.append(f"    - 移行先のみレコード件数: {counts.get('TARGET_ONLY', 0)}")
+        lines.append(f"    - エラー件数: {len(artifacts.errors)}")
+        lines.append(f"    - ワーニング件数: {len(artifacts.warnings)}")
+        diff_attributes = [
+            record for record in sorted(artifacts.attribute_summary.values(), key=lambda item: (-item.diff_count, item.attribute_name))
+            if record.diff_count > 0
+        ]
+        if diff_attributes:
+            lines.append("  差異のある属性件数:")
+            for record in diff_attributes:
+                lines.append(
+                    f"    - {record.attribute_name}: {record.diff_count}件 "
+                    f"(比較対象件数: {record.compared_count}件)"
+                )
+        error_counts = Counter(error.error_code for error in artifacts.errors)
+        if error_counts:
+            lines.append("  エラー内訳:")
+            for error_code, count in sorted(error_counts.items()):
+                lines.append(f"    - {error_code}: {count}件")
+        warning_counts = Counter(warning.warning_code for warning in artifacts.warnings)
+        if warning_counts:
+            lines.append("  ワーニング内訳:")
+            for warning_code, count in sorted(warning_counts.items()):
+                lines.append(f"    - {warning_code}: {count}件")
+        lines.append("")
+    path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")

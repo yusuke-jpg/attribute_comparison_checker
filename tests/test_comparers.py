@@ -410,6 +410,7 @@ class ComparerTests(unittest.TestCase):
             self.assertTrue((output_dir / "overall_error_detail.csv").exists())
             self.assertTrue((output_dir / "overall_warning_summary.csv").exists())
             self.assertTrue((output_dir / "overall_warning_detail.csv").exists())
+            self.assertTrue((output_dir / "overall_result_summary.txt").exists())
             with (output_dir / "overall_error_summary.csv").open("r", encoding="utf-8", newline="") as handle:
                 rows = list(csv.DictReader(handle))
             self.assertEqual("content", rows[0]["job_name"])
@@ -426,6 +427,10 @@ class ComparerTests(unittest.TestCase):
                 detail_rows = list(csv.DictReader(handle))
             self.assertEqual("content", detail_rows[0]["job_name"])
             self.assertEqual("both", detail_rows[0]["detail_missing_side"])
+            summary_text = (output_dir / "overall_result_summary.txt").read_text(encoding="utf-8")
+            self.assertIn("[content] result=2 match=0 diff=1 source_only=1 target_only=0 error=1 warning=1", summary_text)
+            self.assertIn("DUPLICATE_SOURCE_CONTENT_KEY: 1", summary_text)
+            self.assertIn("BOTH_REVISION_CONTENT_MISSING: 1", summary_text)
 
     def test_normalize_output_value_handles_nullish_date(self) -> None:
         self.assertEqual("", normalize_output_value("01/01/0001 00:00:00"))
