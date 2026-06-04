@@ -22,6 +22,7 @@ from attribute_comparison_checker.cli import (
 from attribute_comparison_checker.config_loader import load_config
 from attribute_comparison_checker.content_compare import run_content_compare
 from attribute_comparison_checker.gui import ComparisonToolApp
+from attribute_comparison_checker.gui import _bump_semver, _normalize_semver_text
 from attribute_comparison_checker.idcorr_loader import load_idcorr
 from attribute_comparison_checker.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord, WarningRecord
 from attribute_comparison_checker.normalizer import normalize_output_value
@@ -38,6 +39,14 @@ class ComparerTests(unittest.TestCase):
             path.write_text("col1,col2,col3\n1,2,3\n", encoding="utf-8")
             self.assertEqual(["col1", "col2", "col3"], ComparisonToolApp._read_csv_headers(path))
 
+    def test_normalize_semver_text_accepts_v_prefix(self) -> None:
+        self.assertEqual("1.2.3", _normalize_semver_text("v1.2.3"))
+
+    def test_bump_semver_updates_each_part(self) -> None:
+        self.assertEqual("1.2.4", _bump_semver("1.2.3", "patch"))
+        self.assertEqual("1.3.0", _bump_semver("1.2.3", "minor"))
+        self.assertEqual("2.0.0", _bump_semver("1.2.3", "major"))
+
     def test_default_config_path_prefers_local_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cwd = Path.cwd()
@@ -48,7 +57,7 @@ class ComparerTests(unittest.TestCase):
                     "output:\n  base_dir: ./output\ncomparison_jobs: []\nidcorr:\n  file: ./input/idcorr.csv\n",
                     encoding="utf-8",
                 )
-                self.assertEqual(str(CONFIG_DIR / LOCAL_CONFIG_NAME), default_config_path())
+                self.assertEqual((Path(tmp) / CONFIG_DIR / LOCAL_CONFIG_NAME).resolve(), Path(default_config_path()).resolve())
             finally:
                 os.chdir(cwd)
 
@@ -62,7 +71,7 @@ class ComparerTests(unittest.TestCase):
                     "output:\n  base_dir: ./output\ncomparison_jobs: []\nidcorr:\n  file: ./input/idcorr.csv\n",
                     encoding="utf-8",
                 )
-                self.assertEqual(str(CONFIG_DIR / BASE_CONFIG_NAME), default_config_path())
+                self.assertEqual((Path(tmp) / CONFIG_DIR / BASE_CONFIG_NAME).resolve(), Path(default_config_path()).resolve())
             finally:
                 os.chdir(cwd)
 

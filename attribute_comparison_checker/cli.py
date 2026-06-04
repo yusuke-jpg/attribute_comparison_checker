@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from dataclasses import replace
 from pathlib import Path
 from time import perf_counter
@@ -14,6 +15,7 @@ from attribute_comparison_checker.result_writer import write_job_outputs, write_
 from attribute_comparison_checker.snapshot_structure_compare import run_snapshot_structure_compare
 from attribute_comparison_checker.standard_compare import run_standard_compare
 from attribute_comparison_checker.vd_structure_compare import run_vd_structure_compare
+from attribute_comparison_checker.version import __version__
 
 
 DEFAULT_DOCUMENT_MAPPINGS = [
@@ -55,17 +57,24 @@ BASE_CONFIG_NAME = "compare_config.yaml"
 LOCAL_CONFIG_NAME = "compare_config.local.yaml"
 
 
+def _runtime_base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path.cwd()
+
+
 def default_config_path() -> str:
+    base_dir = _runtime_base_dir()
     candidates = [
-        CONFIG_DIR / LOCAL_CONFIG_NAME,
-        Path(LOCAL_CONFIG_NAME),
-        CONFIG_DIR / BASE_CONFIG_NAME,
-        Path(BASE_CONFIG_NAME),
+        base_dir / CONFIG_DIR / LOCAL_CONFIG_NAME,
+        base_dir / LOCAL_CONFIG_NAME,
+        base_dir / CONFIG_DIR / BASE_CONFIG_NAME,
+        base_dir / BASE_CONFIG_NAME,
     ]
     for candidate in candidates:
         if candidate.exists():
             return str(candidate)
-    return str(CONFIG_DIR / BASE_CONFIG_NAME)
+    return str(base_dir / CONFIG_DIR / BASE_CONFIG_NAME)
 
 
 def main() -> int:
@@ -79,6 +88,7 @@ def run_with_config(config_path: str | Path, logger: Callable[[str], None] | Non
     config = load_config(config_path)
     log = logger or (lambda message: None)
     started_at = perf_counter()
+    log(f"属性比較ツール バージョン: {__version__}")
     log(f"設定読込: {Path(config_path).resolve()}")
     idcorr = load_idcorr(config.idcorr)
     artifacts_by_job = {}

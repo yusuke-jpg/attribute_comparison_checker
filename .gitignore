@@ -3,6 +3,8 @@
 __pycache__/
 */__pycache__/
 output/
+build/
+dist/
 input/**/*.csv
 compare_config.local.yaml
 config/compare_config.local.yaml
