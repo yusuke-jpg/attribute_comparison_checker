@@ -757,9 +757,11 @@ class ComparisonToolApp:
             cwd=Path(__file__).resolve().parent.parent,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
-        if process.returncode != 0:
+        if process.returncode != 0 or process.stdout is None:
             return []
         return [line.strip() for line in process.stdout.splitlines() if line.strip()]
 
