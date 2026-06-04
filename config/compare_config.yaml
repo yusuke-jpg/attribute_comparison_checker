@@ -702,8 +702,8 @@ comparison_jobs:
 - name: document
   type: document
   enabled: true
-  source_dir: ./input/document/source
-  target_dir: ./input/document/target
+  source_dir: ./input/document
+  target_dir: ./input/document
   csv_file_condition: "*.csv"
   exclude_attributes:
   - acl_name
@@ -716,8 +716,8 @@ comparison_jobs:
 - name: content
   type: content
   enabled: true
-  source: ./input/content/SQL01_source_content.csv
-  target: ./input/content/SQL01_target_content.csv
+  source: ./input/content/SQL01_source_dmr_content.csv
+  target: ./input/content/SQL01_target_dmr_content.csv
   exclude_attributes: []
   multi_value_attributes:
     standard: []
@@ -726,8 +726,8 @@ comparison_jobs:
 - name: vd_structure
   type: vd_structure
   enabled: true
-  source: ./input/vd_structure/SQL06_source_vd_structure.csv
-  target: ./input/vd_structure/SQL06_target_vd_structure.csv
+  source: ./input/vd_structure/SQL06_source_dmr_containment.csv
+  target: ./input/vd_structure/SQL06_target_dmr_containment.csv
   exclude_attributes: []
   multi_value_attributes:
     standard: []
@@ -768,8 +768,8 @@ comparison_jobs:
 - name: snapshot
   type: snapshot
   enabled: false
-  source: ./input/document/SQL10_source_dm_document.csv
-  target: ./input/document/SQL10_target_dm_document.csv
+  source: ./input/legacy_snapshots/SQL09_source_dm_document.csv
+  target: ./input/legacy_snapshots/SQL09_target_dm_document.csv
   exclude_attributes: []
   multi_value_attributes:
     standard: []
@@ -778,8 +778,8 @@ comparison_jobs:
 - name: snapshot_structure
   type: snapshot_structure
   enabled: false
-  source: ./input/snapshot_structure/SQL08_source_snapshot_structure.csv
-  target: ./input/snapshot_structure/SQL08_target_snapshot_structure.csv
+  source: ./input/snapshot_structure/SQL08_source_dm_assembly.csv
+  target: ./input/snapshot_structure/SQL08_target_dm_assembly.csv
   exclude_attributes: []
   multi_value_attributes:
     standard: []

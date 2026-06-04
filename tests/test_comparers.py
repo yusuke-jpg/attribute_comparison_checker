@@ -117,23 +117,23 @@ class ComparerTests(unittest.TestCase):
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.config_path = Path.cwd() / "compare_config.yaml"
         detail_dir, source_name, target_name = app._split_common_base(
-            "./input/content/SQL01_source_content.csv",
-            "./input/content/SQL01_target_content.csv",
+            "./input/content/SQL01_source_dmr_content.csv",
+            "./input/content/SQL01_target_dmr_content.csv",
         )
         self.assertTrue(detail_dir.endswith("input\\content") or detail_dir.endswith("input/content"))
-        self.assertEqual("SQL01_source_content.csv", source_name)
-        self.assertEqual("SQL01_target_content.csv", target_name)
+        self.assertEqual("SQL01_source_dmr_content.csv", source_name)
+        self.assertEqual("SQL01_target_dmr_content.csv", target_name)
 
     def test_gui_split_common_base_for_document_dirs(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.config_path = Path.cwd() / "compare_config.yaml"
         detail_dir, source_name, target_name = app._split_common_base(
-            "./input/document/source",
-            "./input/document/target",
+            "./input/document",
+            "./input/document",
         )
-        self.assertTrue(detail_dir.endswith("input\\document") or detail_dir.endswith("input/document"))
-        self.assertEqual("source", source_name)
-        self.assertEqual("target", target_name)
+        self.assertTrue(detail_dir.endswith("input") or detail_dir.endswith("input"))
+        self.assertEqual("document", source_name)
+        self.assertEqual("document", target_name)
 
     def test_gui_split_common_base_for_folder_dirs(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
@@ -666,8 +666,8 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual(0, len(artifacts.errors))
 
     def test_multi_file_match_key_normalizes_source_target_stems(self) -> None:
-        self.assertEqual("SQL04_folder", _multi_file_match_key("SQL04_source_folder", "source_target_name"))
-        self.assertEqual("SQL04_folder", _multi_file_match_key("SQL04_target_folder", "source_target_name"))
+        self.assertEqual("SQL04_dm_folder", _multi_file_match_key("SQL04_source_dm_folder", "source_target_name"))
+        self.assertEqual("SQL04_dm_folder", _multi_file_match_key("SQL04_target_dm_folder", "source_target_name"))
 
     def test_folder_can_run_multiple_csv_files_from_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -680,19 +680,19 @@ class ComparerTests(unittest.TestCase):
                 "Folder,0b_source_05,0b_target_05\n",
                 encoding="utf-8",
             )
-            (folder_dir / "SQL04_source_folder.csv").write_text(
+            (folder_dir / "SQL04_source_dm_folder.csv").write_text(
                 "r_object_id,object_name\n0b_source_04,Folder 04\n",
                 encoding="utf-8",
             )
-            (folder_dir / "SQL04_target_folder.csv").write_text(
+            (folder_dir / "SQL04_target_dm_folder.csv").write_text(
                 "r_object_id,object_name\n0b_target_04,Folder 04\n",
                 encoding="utf-8",
             )
-            (folder_dir / "SQL05_source_folder.csv").write_text(
+            (folder_dir / "SQL05_source_dm_folder.csv").write_text(
                 "r_object_id,object_name\n0b_source_05,Folder 05\n",
                 encoding="utf-8",
             )
-            (folder_dir / "SQL05_target_folder.csv").write_text(
+            (folder_dir / "SQL05_target_dm_folder.csv").write_text(
                 "r_object_id,object_name\n0b_target_05,Folder 05\n",
                 encoding="utf-8",
             )
@@ -719,19 +719,19 @@ class ComparerTests(unittest.TestCase):
                 "Folder,0c_source_03,0c_target_03\n",
                 encoding="utf-8",
             )
-            (cabinet_dir / "SQL02_source_cabinet.csv").write_text(
+            (cabinet_dir / "SQL02_source_dm_cabinet.csv").write_text(
                 "r_object_id,object_name\n0c_source_02,Cabinet 02\n",
                 encoding="utf-8",
             )
-            (cabinet_dir / "SQL02_target_cabinet.csv").write_text(
+            (cabinet_dir / "SQL02_target_dm_cabinet.csv").write_text(
                 "r_object_id,object_name\n0c_target_02,Cabinet 02\n",
                 encoding="utf-8",
             )
-            (cabinet_dir / "SQL03_source_cabinet.csv").write_text(
+            (cabinet_dir / "SQL03_source_dm_cabinet.csv").write_text(
                 "r_object_id,object_name\n0c_source_03,Cabinet 03\n",
                 encoding="utf-8",
             )
-            (cabinet_dir / "SQL03_target_cabinet.csv").write_text(
+            (cabinet_dir / "SQL03_target_dm_cabinet.csv").write_text(
                 "r_object_id,object_name\n0c_target_03,Cabinet 03\n",
                 encoding="utf-8",
             )
@@ -750,4 +750,3 @@ class ComparerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -1,7 +1,7 @@
 SELECT
     CASE
-        WHEN ds.r_object_type = N'd2c_snapshot' THEN N'D2Snapshot'
-        WHEN dd.r_object_type = N'dm_document' THEN N'legacySnapshot'
+        WHEN ds.r_object_type = 'd2c_snapshot' THEN 'D2Snapshot'
+        WHEN dd.r_object_type = 'dm_document' THEN 'legacySnapshot'
     END AS snapshot_type,
     da.book_id,
     da.parent_id,
@@ -23,7 +23,7 @@ LEFT JOIN dm_document_sp dd
   ON dd.r_object_id = da.book_id
 WHERE (
         ds.r_object_id IS NOT NULL
-    AND ds.r_object_type = N'd2c_snapshot'
+    AND ds.r_object_type = 'd2c_snapshot'
     AND ds.i_is_deleted = 0
     AND EXISTS (
         SELECT 1
@@ -36,7 +36,7 @@ WHERE (
 )
 OR (
         dd.r_object_id IS NOT NULL
-    AND dd.r_object_type = N'dm_document'
+    AND dd.r_object_type = 'dm_document'
     AND dd.i_is_deleted = 0
     AND EXISTS (
         SELECT 1
@@ -52,3 +52,4 @@ ORDER BY
     da.depth_no,
     da.order_no,
     da.r_object_id
+
