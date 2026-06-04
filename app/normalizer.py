@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from attribute_comparison_checker.models import MultiValueNormalizeConfig
+from app.models import MultiValueNormalizeConfig
 
 
 NULLISH_DATE_VALUES = {
@@ -42,3 +42,4 @@ def normalize_output_value(value: str) -> str:
     normalized = normalize_scalar(value)
     normalized = normalized.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n")
     return normalized
+

@@ -4,8 +4,8 @@ import csv
 from collections import Counter
 from pathlib import Path
 
-from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, JobArtifacts, ResultRecord, WarningRecord
-from attribute_comparison_checker.normalizer import normalize_output_value
+from app.models import AttributeSummaryRecord, ErrorRecord, JobArtifacts, ResultRecord, WarningRecord
+from app.normalizer import normalize_output_value
 
 SUMMARY_JOB_ORDER = [
     "cabinet",
@@ -308,3 +308,4 @@ def _write_overall_text_summary(path: Path, artifacts_by_job: dict[str, JobArtif
                 lines.append(f"    - {warning_code}: {count}件")
         lines.append("")
     path.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+

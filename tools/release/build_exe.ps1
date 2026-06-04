@@ -4,10 +4,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$projectRoot = Split-Path -Parent (Split-Path -Parent $scriptDir)
 Set-Location $projectRoot
 
-& $PythonExe -m PyInstaller --noconfirm attribute_comparison_tool_gui.spec
+& $PythonExe -m PyInstaller --noconfirm (Join-Path $scriptDir "attribute_comparison_tool_gui.spec")
 
 $distRoot = Join-Path $projectRoot "dist\\AttributeComparisonTool"
 $configDir = Join-Path $distRoot "config"

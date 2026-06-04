@@ -9,7 +9,7 @@ datas = []
 block_cipher = None
 
 a = Analysis(
-    ["gui.py"],
+    [str(project_root / "gui.py")],
     pathex=[str(project_root)],
     binaries=[],
     datas=datas,

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from attribute_comparison_checker.cli import (
+from app.cli import (
     BASE_CONFIG_NAME,
     CONFIG_DIR,
     DEFAULT_DOCUMENT_EXCLUDES,
@@ -19,17 +19,17 @@ from attribute_comparison_checker.cli import (
     _run_job,
     default_config_path,
 )
-from attribute_comparison_checker.config_loader import load_config
-from attribute_comparison_checker.content_compare import run_content_compare
-from attribute_comparison_checker.gui import ComparisonToolApp
-from attribute_comparison_checker.gui import _bump_semver, _normalize_semver_text
-from attribute_comparison_checker.idcorr_loader import load_idcorr
-from attribute_comparison_checker.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord, WarningRecord
-from attribute_comparison_checker.normalizer import normalize_output_value
-from attribute_comparison_checker.result_writer import write_job_outputs
-from attribute_comparison_checker.result_writer import write_overall_outputs
-from attribute_comparison_checker.standard_compare import run_standard_compare
-from attribute_comparison_checker.vd_structure_compare import run_vd_structure_compare
+from app.config_loader import load_config
+from app.content_compare import run_content_compare
+from app.build_gui import _bump_semver, _normalize_semver_text
+from app.gui import ComparisonToolApp
+from app.idcorr_loader import load_idcorr
+from app.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord, WarningRecord
+from app.normalizer import normalize_output_value
+from app.result_writer import write_job_outputs
+from app.result_writer import write_overall_outputs
+from app.standard_compare import run_standard_compare
+from app.vd_structure_compare import run_vd_structure_compare
 
 
 class ComparerTests(unittest.TestCase):
@@ -750,3 +750,4 @@ class ComparerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

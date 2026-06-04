@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from attribute_comparison_checker.csv_loader import load_csv_into_duckdb, load_duckdb_rows
-from attribute_comparison_checker.duckdb_loader import create_connection, fetch_column_names, quote_identifier
-from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord, WarningRecord
-from attribute_comparison_checker.normalizer import normalize_scalar, values_equal
+from app.csv_loader import load_csv_into_duckdb, load_duckdb_rows
+from app.duckdb_loader import create_connection, fetch_column_names, quote_identifier
+from app.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord, WarningRecord
+from app.normalizer import normalize_scalar, values_equal
 
 
 def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, idcorr: IdCorrMaps, normalize_config) -> JobArtifacts:
@@ -260,3 +260,4 @@ def _create_content_diff_table(connection, attributes: list[str]) -> None:
 def _diff_alias(attribute_name: str) -> str:
     sanitized = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in attribute_name)
     return f"content_diff_flag_{sanitized}"
+

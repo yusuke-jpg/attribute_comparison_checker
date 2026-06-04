@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-from attribute_comparison_checker.models import IdCorrConfig, IdCorrMaps
+from app.models import IdCorrConfig, IdCorrMaps
 
 
 def load_idcorr(config: IdCorrConfig) -> IdCorrMaps:
@@ -22,3 +22,4 @@ def load_idcorr(config: IdCorrConfig) -> IdCorrMaps:
             by_type.setdefault(id_type, {})[source_id] = target_id
             reverse_by_type.setdefault(id_type, {})[target_id] = source_id
     return IdCorrMaps(raw_rows=rows, by_type=by_type, reverse_by_type=reverse_by_type)
+

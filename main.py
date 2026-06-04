@@ -1,7 +1,7 @@
 import argparse
 
-from attribute_comparison_checker.cli import main as cli_main
-from attribute_comparison_checker.gui import main as gui_main
+from app.cli import main as cli_main
+from app.gui import main as gui_main
 
 
 if __name__ == "__main__":
@@ -11,3 +11,4 @@ if __name__ == "__main__":
     if args.gui:
         raise SystemExit(gui_main())
     raise SystemExit(cli_main())
+

@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from attribute_comparison_checker.csv_loader import load_csv_into_duckdb, load_duckdb_rows
-from attribute_comparison_checker.duckdb_loader import create_connection, fetch_column_names, quote_identifier
-from attribute_comparison_checker.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord
-from attribute_comparison_checker.normalizer import normalize_scalar, values_equal
+from app.csv_loader import load_csv_into_duckdb, load_duckdb_rows
+from app.duckdb_loader import create_connection, fetch_column_names, quote_identifier
+from app.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord
+from app.normalizer import normalize_scalar, values_equal
 
 
 def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, idcorr: IdCorrMaps, normalize_config) -> JobArtifacts:
@@ -387,3 +387,4 @@ def _is_multi_value(attribute: str, configured: set[str]) -> bool:
     if attribute in configured:
         return True
     return any(pattern.endswith("*") and attribute.startswith(pattern[:-1]) for pattern in configured)
+

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import yaml
 
-from attribute_comparison_checker.models import (
+from app.models import (
     AppConfig,
     GlobalConfig,
     IdCorrConfig,
@@ -123,3 +123,4 @@ def _flatten_multi_value_attributes(data) -> list[str]:
             *list(data.get("custom", []) or []),
         ]
     return list(data or [])
+

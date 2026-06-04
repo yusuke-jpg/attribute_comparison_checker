@@ -8,14 +8,14 @@ from pathlib import Path
 from time import perf_counter
 from typing import Callable
 
-from attribute_comparison_checker.config_loader import load_config
-from attribute_comparison_checker.content_compare import run_content_compare
-from attribute_comparison_checker.idcorr_loader import load_idcorr
-from attribute_comparison_checker.result_writer import write_job_outputs, write_overall_outputs
-from attribute_comparison_checker.snapshot_structure_compare import run_snapshot_structure_compare
-from attribute_comparison_checker.standard_compare import run_standard_compare
-from attribute_comparison_checker.vd_structure_compare import run_vd_structure_compare
-from attribute_comparison_checker.version import __version__
+from app.config_loader import load_config
+from app.content_compare import run_content_compare
+from app.idcorr_loader import load_idcorr
+from app.result_writer import write_job_outputs, write_overall_outputs
+from app.snapshot_structure_compare import run_snapshot_structure_compare
+from app.standard_compare import run_standard_compare
+from app.vd_structure_compare import run_vd_structure_compare
+from app.version import __version__
 
 
 DEFAULT_DOCUMENT_MAPPINGS = [
@@ -137,7 +137,7 @@ def _run_job(root_dir: Path, job, idcorr, normalize_config, defaults_by_job_type
 
 
 def _run_multi_file_standard_job(root_dir: Path, job, idcorr, normalize_config, defaults: dict | None, match_mode: str):
-    from attribute_comparison_checker.models import JobArtifacts
+    from app.models import JobArtifacts
 
     source_dir = (root_dir / job.source_dir).resolve()
     target_dir = (root_dir / job.target_dir).resolve()
@@ -201,3 +201,4 @@ def _merge_job_defaults(job, defaults: dict) -> None:
             job.attribute_mappings = merged
         else:
             job.attribute_mappings = list(defaults["attribute_mappings"])
+

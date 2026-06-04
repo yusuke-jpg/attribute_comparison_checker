@@ -21,8 +21,15 @@
 - `pyinstaller`
 
 ## 3. 使用ファイル
-- `attribute_comparison_tool_gui.spec`
-- `build_exe.ps1`
+- `tools/release/attribute_comparison_tool_gui.spec`
+- `tools/release/build_exe.ps1`
+- `tools/release/run_build_gui.py`
+
+## 3.1 GUI の役割
+- `gui.py`
+  - 属性比較ツール本体の GUI
+- `tools/release/run_build_gui.py`
+  - ビルド支援専用 GUI
 
 ## 4. ビルド手順
 
@@ -34,7 +41,7 @@ python -m pip install pyinstaller
 
 ### 4.2 exe をビルド
 ```powershell
-.\build_exe.ps1
+.\tools\release\build_exe.ps1
 ```
 
 ## 5. 出力先
@@ -55,7 +62,7 @@ dist\AttributeComparisonTool\
 ## 6. 実行仕様
 - 起動ファイル: `AttributeComparisonTool.exe`
 - GUI アプリとして起動する
-- バージョンは `attribute_comparison_checker/version.py` の `__version__` を使用する
+- バージョンは `app/version.py` の `__version__` を使用する
 - 設定ファイルは以下の順に探索する
   1. `config\compare_config.local.yaml`
   2. `compare_config.local.yaml`
@@ -86,3 +93,4 @@ dist\AttributeComparisonTool\
 - バージョン情報埋込
 - CLI 用 exe の追加
 - インストーラ化
+
