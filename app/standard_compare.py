@@ -27,7 +27,7 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
             artifacts.errors.append(ErrorRecord(job.name, "SOURCE_ID_NOT_FOUND", "idcorrの移行前IDがsource CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "source", "idcorr_type": id_type}))
         for row in _find_missing_mapping_rows(connection, "target"):
             artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "target", "idcorr_type": id_type}))
-        compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"))
+        compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"), artifacts)
         attributes = _resolve_attributes(job, compare_pairs)
         reference_attributes = _resolve_reference_attributes(job, compare_pairs)
         _create_standard_diff_table(connection, job, attributes)
@@ -301,7 +301,7 @@ def _select_reference_output_values(row: dict[str, str], attributes: dict[str, t
     return output_values
 
 
-def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_columns: list[str]) -> dict[str, tuple[str, str]]:
+def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_columns: list[str], artifacts) -> dict[str, tuple[str, str]]:
     source_cols = set(source_columns)
     target_cols = set(target_columns)
     mapping_pairs: dict[str, tuple[str, str]] = {}
@@ -310,8 +310,31 @@ def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_colum
     for mapping in job.attribute_mappings:
         name = mapping.get("name") or mapping.get("logical_name") or mapping.get("source") or mapping.get("target")
         source_attr = mapping["source"]
+        if source_attr not in source_cols:
+            artifacts.errors.append(
+                ErrorRecord(
+                    job.name,
+                    "MAPPING_SOURCE_COLUMN_MISSING",
+                    "マッピング元属性列がsource CSVに存在しない",
+                    details={"attribute": name, "source_column": source_attr},
+                )
+            )
+            continue
         target_attr = _resolve_candidate_column(mapping, "target", target_cols)
         if target_attr is None:
+            details = {"attribute": name, "source_column": source_attr}
+            if mapping.get("target"):
+                details["target_column"] = mapping["target"]
+            if mapping.get("target_candidates"):
+                details["target_candidates"] = "|".join(mapping["target_candidates"])
+            artifacts.errors.append(
+                ErrorRecord(
+                    job.name,
+                    "MAPPING_TARGET_COLUMN_MISSING",
+                    "マッピング先属性列がtarget CSVに存在しない",
+                    details=details,
+                )
+            )
             continue
         mapping_pairs[name] = (source_attr, target_attr)
         mapped_source_cols.add(source_attr)
@@ -336,7 +359,7 @@ def _resolve_reference_attributes(job: JobConfig, compare_pairs: dict[str, tuple
 def _resolve_candidate_column(mapping: dict[str, str], side: str, available_columns: set[str]) -> str | None:
     direct = mapping.get(side)
     if direct:
-        return direct
+        return direct if direct in available_columns else None
     candidates = mapping.get(f"{side}_candidates", [])
     for candidate in candidates:
         if candidate in available_columns:

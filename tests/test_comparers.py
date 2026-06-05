@@ -316,6 +316,38 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual(1, len(artifacts.results))
             self.assertFalse(any(error.error_code in {"SOURCE_ID_NOT_FOUND", "TARGET_ID_NOT_FOUND"} for error in artifacts.errors))
 
+    def test_document_mapping_missing_target_column_is_reported_not_crash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source.csv"
+            target_path = root / "target.csv"
+            idcorr_path.write_text("Revision,SRC_DOC_1,TGT_DOC_1\n", encoding="utf-8")
+            source_path.write_text(
+                "r_object_id,object_name,r_modify_date,r_creation_date,r_modifier\n"
+                "SRC_DOC_1,Doc A,2026-01-01,2025-12-31,user1\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "r_object_id,object_name,att_legacy_object_id,att_legacy_modify_date,att_legacy_creation_date\n"
+                "TGT_DOC_1,Doc A,SRC_DOC_1,2026-01-01,2025-12-31\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(name="document_test", type="document")
+            job.attribute_mappings = [
+                {"name": "att_legacy_object_id_2026", "source": "r_object_id", "target": "att_legacy_object_id_2026"},
+                {"name": "att_legacy_modify_date_2026", "source": "r_modify_date", "target": "att_legacy_modify_date_2026"},
+            ]
+            artifacts = run_standard_compare(
+                job,
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(1, len(artifacts.results))
+            self.assertTrue(any(error.error_code == "MAPPING_TARGET_COLUMN_MISSING" for error in artifacts.errors))
+
     def test_excluded_attribute_is_output_as_ref_without_diff(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
