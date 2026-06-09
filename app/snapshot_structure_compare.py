@@ -171,7 +171,7 @@ def run_snapshot_structure_compare(job: JobConfig, source_path: Path, target_pat
 def _register_root_mapping(connection, idcorr: IdCorrMaps) -> None:
     connection.execute("create or replace temp table snapshot_root_idcorr (source_id varchar, target_id varchar, idcorr_type varchar)")
     rows = []
-    for idcorr_type in ("D2Snapshot", "legacySnapshot"):
+    for idcorr_type in ("D2Snapshot", "Revision"):
         rows.extend((source_id, target_id, idcorr_type) for source_id, target_id in idcorr.by_type.get(idcorr_type, {}).items())
     if rows:
         connection.executemany("insert into snapshot_root_idcorr values (?, ?, ?)", rows)

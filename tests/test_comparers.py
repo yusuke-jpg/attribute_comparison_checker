@@ -316,6 +316,39 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual(1, len(artifacts.results))
             self.assertFalse(any(error.error_code in {"SOURCE_ID_NOT_FOUND", "TARGET_ID_NOT_FOUND"} for error in artifacts.errors))
 
+    def test_snapshot_compare_scopes_idcorr_to_current_file_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source.csv"
+            target_path = root / "target.csv"
+            idcorr_path.write_text(
+                "Revision,SRC_DOC_1,TGT_DOC_1\n"
+                "Revision,SRC_OTHER,TGT_OTHER\n",
+                encoding="utf-8",
+            )
+            source_path.write_text(
+                "r_object_id,object_name,r_modify_date,r_creation_date,r_modifier\n"
+                "SRC_DOC_1,Snapshot A,2026-01-01,2025-12-31,user1\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "r_object_id,object_name,att_legacy_object_id_2026,att_legacy_modify_date_2026,att_legacy_create_date_2026,att_legacy_modifier_2026\n"
+                "TGT_DOC_1,Snapshot A,SRC_DOC_1,2026-01-01,2025-12-31,user1\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(name="snapshot_test", type="snapshot")
+            job.attribute_mappings = [{"name": "att_legacy_object_id_2026", "source": "r_object_id", "target": "att_legacy_object_id_2026"}]
+            artifacts = run_standard_compare(
+                job,
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(1, len(artifacts.results))
+            self.assertFalse(any(error.error_code in {"SOURCE_ID_NOT_FOUND", "TARGET_ID_NOT_FOUND"} for error in artifacts.errors))
+
     def test_document_mapping_missing_target_column_is_reported_not_crash(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -346,7 +379,7 @@ class ComparerTests(unittest.TestCase):
                 MultiValueNormalizeConfig(),
             )
             self.assertEqual(1, len(artifacts.results))
-            self.assertTrue(any(error.error_code == "MAPPING_TARGET_COLUMN_MISSING" for error in artifacts.errors))
+            self.assertTrue(any(warning.warning_code == "MAPPING_TARGET_COLUMN_MISSING" for warning in artifacts.warnings))
 
     def test_excluded_attribute_is_output_as_ref_without_diff(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -739,6 +772,52 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual(2, len(artifacts.results))
             self.assertTrue(all(item.result_type == "MATCH" for item in artifacts.results))
             self.assertEqual(0, len(artifacts.errors))
+
+    def test_document_can_run_multiple_csv_files_from_single_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            document_dir = root / "document"
+            document_dir.mkdir()
+            idcorr_path.write_text(
+                "Revision,SRC_DOC_09,TGT_DOC_09\n"
+                "Revision,SRC_DOC_10,TGT_DOC_10\n",
+                encoding="utf-8",
+            )
+            (document_dir / "SQL09_source_dt_reg_document.csv").write_text(
+                "r_object_id,object_name\nSRC_DOC_09,Doc 09\n",
+                encoding="utf-8",
+            )
+            (document_dir / "SQL09_target_dt_reg_document.csv").write_text(
+                "r_object_id,object_name\nTGT_DOC_09,Doc 09\n",
+                encoding="utf-8",
+            )
+            (document_dir / "SQL10_source_dm_document.csv").write_text(
+                "r_object_id,object_name\nSRC_DOC_10,Doc 10\n",
+                encoding="utf-8",
+            )
+            (document_dir / "SQL10_target_dm_document.csv").write_text(
+                "r_object_id,object_name\nTGT_DOC_10,Doc 10\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(
+                name="document",
+                type="document",
+                source_dir="./document",
+                target_dir="./document",
+                options={"csv_file_condition": "*.csv"},
+            )
+            artifacts = _run_job(
+                root,
+                job,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+                {},
+            )
+            self.assertEqual(2, len(artifacts.results))
+            self.assertEqual({"SRC_DOC_09", "SRC_DOC_10"}, {item.source_id for item in artifacts.results})
+            self.assertEqual({"TGT_DOC_09", "TGT_DOC_10"}, {item.target_id for item in artifacts.results})
+            self.assertFalse(any(item.result_type in {"SOURCE_ONLY", "TARGET_ONLY"} for item in artifacts.results))
 
     def test_cabinet_can_run_multiple_csv_files_from_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

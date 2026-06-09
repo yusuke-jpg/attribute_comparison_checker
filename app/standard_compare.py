@@ -4,7 +4,7 @@ from pathlib import Path
 
 from app.csv_loader import load_csv_into_duckdb, load_duckdb_rows
 from app.duckdb_loader import create_connection, fetch_column_names, quote_identifier
-from app.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord
+from app.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtifacts, JobConfig, ResultRecord, WarningRecord
 from app.normalizer import normalize_scalar, values_equal
 
 
@@ -16,7 +16,7 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
         load_csv_into_duckdb(connection, "target_csv", target_path)
         id_type = _resolve_idcorr_type(job.type)
         _register_idcorr_mapping(connection, idcorr, id_type, job.type)
-        if job.type == "document" or job.options.get("scope_idcorr_to_current_file"):
+        if job.type in {"document", "snapshot"} or job.options.get("scope_idcorr_to_current_file"):
             _scope_active_idcorr_to_current_file(connection)
         _create_standard_match_tables(connection, job.type)
         for duplicate_id in _find_duplicates(connection, "source_csv", "r_object_id"):
@@ -92,7 +92,7 @@ def _resolve_idcorr_type(job_type: str) -> str:
     if job_type == "d2snapshot":
         return "D2Snapshot"
     if job_type == "snapshot":
-        return "legacySnapshot"
+        return "Revision"
     raise ValueError(f"Unsupported standard compare job type: {job_type}")
 
 
@@ -122,7 +122,7 @@ def _create_standard_match_tables(connection, job_type: str) -> None:
     source_select = ", ".join(f's.{quote_identifier(column)} as source_{column}' for column in source_columns)
     target_select = ", ".join(f't.{quote_identifier(column)} as target_{column}' for column in target_columns)
     idcorr_table = "active_idcorr"
-    if job_type == "document":
+    if job_type in {"document", "snapshot"}:
         connection.execute(
             """
             create or replace temp table scoped_idcorr as
@@ -311,13 +311,12 @@ def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_colum
         name = mapping.get("name") or mapping.get("logical_name") or mapping.get("source") or mapping.get("target")
         source_attr = mapping["source"]
         if source_attr not in source_cols:
-            artifacts.errors.append(
-                ErrorRecord(
-                    job.name,
-                    "MAPPING_SOURCE_COLUMN_MISSING",
-                    "マッピング元属性列がsource CSVに存在しない",
-                    details={"attribute": name, "source_column": source_attr},
-                )
+            _append_mapping_missing_record(
+                job,
+                artifacts,
+                "MAPPING_SOURCE_COLUMN_MISSING",
+                "マッピング元属性列がsource CSVに存在しない",
+                {"attribute": name, "source_column": source_attr},
             )
             continue
         target_attr = _resolve_candidate_column(mapping, "target", target_cols)
@@ -327,13 +326,12 @@ def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_colum
                 details["target_column"] = mapping["target"]
             if mapping.get("target_candidates"):
                 details["target_candidates"] = "|".join(mapping["target_candidates"])
-            artifacts.errors.append(
-                ErrorRecord(
-                    job.name,
-                    "MAPPING_TARGET_COLUMN_MISSING",
-                    "マッピング先属性列がtarget CSVに存在しない",
-                    details=details,
-                )
+            _append_mapping_missing_record(
+                job,
+                artifacts,
+                "MAPPING_TARGET_COLUMN_MISSING",
+                "マッピング先属性列がtarget CSVに存在しない",
+                details,
             )
             continue
         mapping_pairs[name] = (source_attr, target_attr)
@@ -365,6 +363,27 @@ def _resolve_candidate_column(mapping: dict[str, str], side: str, available_colu
         if candidate in available_columns:
             return candidate
     return None
+
+
+def _append_mapping_missing_record(job, artifacts, code: str, message: str, details: dict[str, str]) -> None:
+    if job.type == "document":
+        artifacts.warnings.append(
+            WarningRecord(
+                job.name,
+                code,
+                message,
+                details=details,
+            )
+        )
+        return
+    artifacts.errors.append(
+        ErrorRecord(
+            job.name,
+            code,
+            message,
+            details=details,
+        )
+    )
 
 
 def _compare_rows(job, source_id, target_id, source_row, target_row, attributes, reference_attributes, normalize_config, artifacts, sql_row=None):

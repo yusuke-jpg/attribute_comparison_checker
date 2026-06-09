@@ -119,7 +119,7 @@ def run_with_config(config_path: str | Path, logger: Callable[[str], None] | Non
 def _run_job(root_dir: Path, job, idcorr, normalize_config, defaults_by_job_type):
     _merge_job_defaults(job, defaults_by_job_type.get(job.type, {}))
     if job.type == "document":
-        return _run_multi_file_standard_job(root_dir, job, idcorr, normalize_config, DEFAULT_DOCUMENT_OPTIONS, "same_name")
+        return _run_multi_file_standard_job(root_dir, job, idcorr, normalize_config, DEFAULT_DOCUMENT_OPTIONS, "source_target_name")
     if job.type in {"cabinet", "folder"}:
         _merge_job_defaults(job, DEFAULT_FOLDER_LIKE_OPTIONS)
         if job.source_dir and job.target_dir:
