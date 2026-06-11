@@ -12,6 +12,7 @@ from app.models import (
     MultiValueNormalizeConfig,
     OverrideDefinition,
     OutputConfig,
+    SqlExportConfig,
     StandardDefinition,
 )
 
@@ -32,6 +33,7 @@ def load_config(config_path: str | Path) -> AppConfig:
         job_overrides=job_overrides,
     )
     output_data = data.get("output", {})
+    sql_export_data = data.get("sql_export", {})
     jobs = [_build_job(job) for job in data.get("comparison_jobs", [])]
     return AppConfig(
         idcorr=IdCorrConfig(
@@ -48,6 +50,12 @@ def load_config(config_path: str | Path) -> AppConfig:
         output=OutputConfig(
             base_dir=(root_dir / output_data.get("base_dir", "./output")).resolve(),
             display_mode=output_data.get("display_mode", "diff_only"),
+        ),
+        sql_export=SqlExportConfig(
+            source_db=str(sql_export_data.get("source_db", "oracle") or "oracle").lower(),
+            target_db=str(sql_export_data.get("target_db", "sqlserver") or "sqlserver").lower(),
+            template_dir=(root_dir / sql_export_data.get("template_dir", "./sql")).resolve(),
+            output_dir=(root_dir / sql_export_data.get("output_dir", "./output/sql")).resolve(),
         ),
         comparison_jobs=jobs,
         root_dir=root_dir,

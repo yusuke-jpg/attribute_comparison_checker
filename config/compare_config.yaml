@@ -559,6 +559,11 @@ global:
 output:
   base_dir: ./output
   display_mode: all
+sql_export:
+  source_db: oracle
+  target_db: sqlserver
+  template_dir: ./sql
+  output_dir: ./output/sql
 comparison_jobs:
 - name: document
   type: document

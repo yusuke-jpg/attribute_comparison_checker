@@ -25,11 +25,12 @@ from app.content_compare import run_content_compare
 from app.build_gui import _bump_semver, _normalize_semver_text
 from app.gui import ComparisonToolApp
 from app.idcorr_loader import load_idcorr
-from app.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord, WarningRecord
+from app.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord, SqlExportConfig, WarningRecord
 from app.models import AppConfig, GlobalConfig, OutputConfig, StandardDefinition, OverrideDefinition
 from app.normalizer import normalize_output_value
 from app.result_writer import write_job_outputs
 from app.result_writer import write_overall_outputs
+from app.sql_export import export_sql_files
 from app.standard_compare import run_standard_compare
 from app.vd_structure_compare import run_vd_structure_compare
 
@@ -41,6 +42,7 @@ class ComparerTests(unittest.TestCase):
             idcorr=IdCorrConfig(file=Path("idcorr.csv")),
             global_config=GlobalConfig(),
             output=OutputConfig(),
+            sql_export=SqlExportConfig(),
             comparison_jobs=list(jobs),
             root_dir=Path("."),
             standard_definitions=standard_definitions or {},
@@ -114,6 +116,118 @@ class ComparerTests(unittest.TestCase):
 
     def test_gui_sorted_unique_sorts_case_insensitively(self) -> None:
         self.assertEqual(["alpha", "Beta", "zeta"], ComparisonToolApp._sorted_unique(["zeta", "Beta", "alpha"]))
+
+    def test_load_config_reads_sql_export_settings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / "compare_config.yaml"
+            config_path.write_text(
+                "idcorr:\n"
+                "  file: ./input/idcorr.csv\n"
+                "output:\n"
+                "  base_dir: ./output\n"
+                "sql_export:\n"
+                "  source_db: sqlserver\n"
+                "  target_db: oracle\n"
+                "  template_dir: ./sql\n"
+                "  output_dir: ./generated_sql\n"
+                "comparison_jobs: []\n",
+                encoding="utf-8",
+            )
+            config = load_config(config_path)
+            self.assertEqual("sqlserver", config.sql_export.source_db)
+            self.assertEqual("oracle", config.sql_export.target_db)
+            self.assertEqual((Path(tmp) / "sql").resolve(), config.sql_export.template_dir)
+            self.assertEqual((Path(tmp) / "generated_sql").resolve(), config.sql_export.output_dir)
+
+    def test_export_sql_files_uses_selected_dialects(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            template_dir = root / "sql"
+            (template_dir / "content").mkdir(parents=True)
+            (template_dir / "content" / "SQL01_source_dmr_content.sql").write_text("oracle source template", encoding="utf-8")
+            (template_dir / "content" / "SQL01_target_dmr_content.sql").write_text("sqlserver target template", encoding="utf-8")
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(source_db="sqlserver", target_db="oracle", template_dir=template_dir, output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="content", type="content", enabled=True)],
+                root_dir=root,
+            )
+            result = export_sql_files(config)
+            source_output = output_dir / "source" / "content" / "SQL01_source_dmr_content.sql"
+            target_output = output_dir / "target" / "content" / "SQL01_target_dmr_content.sql"
+            self.assertEqual(output_dir, result.output_dir)
+            self.assertEqual("sqlserver target template", source_output.read_text(encoding="utf-8"))
+            self.assertEqual("oracle source template", target_output.read_text(encoding="utf-8"))
+
+    def test_export_sql_files_expands_folder_custom_types(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            template_dir = root / "sql"
+            (template_dir / "folder").mkdir(parents=True)
+            (template_dir / "folder" / "SQL04_source_dm_folder.sql").write_text(
+                "WHERE c.object_name IN ({{CABINET_LIST}})\n"
+                "  AND d.r_object_type LIKE N'ft\\_%\\_folder' ESCAPE '\\\\'\n",
+                encoding="utf-8",
+            )
+            (template_dir / "folder" / "SQL04_target_dm_folder.sql").write_text(
+                "WHERE c.object_name IN ({{CABINET_LIST}})\n"
+                "  AND d.r_object_type LIKE N'ft[_]%[_]folder'\n",
+                encoding="utf-8",
+            )
+            (template_dir / "folder" / "SQL05_source_dm_folder.sql").write_text("standard source", encoding="utf-8")
+            (template_dir / "folder" / "SQL05_target_dm_folder.sql").write_text("standard target", encoding="utf-8")
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="folder", type="folder", enabled=True)],
+                root_dir=root,
+                type_overrides={"folder": {"ft_folder": OverrideDefinition(), "ft_reg_folder": OverrideDefinition()}},
+            )
+            export_sql_files(config)
+            self.assertFalse((output_dir / "source" / "folder" / "SQL04_source_dm_folder.sql").exists())
+            self.assertTrue((output_dir / "source" / "folder" / "SQL04_source_ft_folder.sql").exists())
+            self.assertTrue((output_dir / "target" / "folder" / "SQL04_target_ft_reg_folder.sql").exists())
+            self.assertIn("d.r_object_type = 'ft_folder'", (output_dir / "source" / "folder" / "SQL04_source_ft_folder.sql").read_text(encoding="utf-8"))
+            self.assertIn("d.r_object_type = N'ft_reg_folder'", (output_dir / "target" / "folder" / "SQL04_target_ft_reg_folder.sql").read_text(encoding="utf-8"))
+            self.assertEqual("standard source", (output_dir / "source" / "folder" / "SQL05_source_dm_folder.sql").read_text(encoding="utf-8"))
+
+    def test_export_sql_files_expands_cabinet_custom_types(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            template_dir = root / "sql"
+            (template_dir / "cabinet").mkdir(parents=True)
+            (template_dir / "cabinet" / "SQL02_source_dm_cabinet.sql").write_text(
+                "WHERE d.object_name IN ({{CABINET_LIST}})\n"
+                "  AND d.r_object_type = N'dm_cabinet'\n",
+                encoding="utf-8",
+            )
+            (template_dir / "cabinet" / "SQL02_target_dm_cabinet.sql").write_text(
+                "WHERE d.object_name IN ({{CABINET_LIST}})\n"
+                "  AND d.r_object_type = N'dm_cabinet'\n",
+                encoding="utf-8",
+            )
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="cabinet", type="cabinet", enabled=True)],
+                root_dir=root,
+                type_overrides={"cabinet": {"ct_main_cabinet": OverrideDefinition(), "ct_reg_cabinet": OverrideDefinition()}},
+            )
+            export_sql_files(config)
+            self.assertFalse((output_dir / "source" / "cabinet" / "SQL02_source_dm_cabinet.sql").exists())
+            self.assertTrue((output_dir / "source" / "cabinet" / "SQL02_source_ct_main_cabinet.sql").exists())
+            self.assertTrue((output_dir / "target" / "cabinet" / "SQL02_target_ct_reg_cabinet.sql").exists())
+            self.assertIn("d.r_object_type = 'ct_main_cabinet'", (output_dir / "source" / "cabinet" / "SQL02_source_ct_main_cabinet.sql").read_text(encoding="utf-8"))
+            self.assertIn("d.r_object_type = N'ct_reg_cabinet'", (output_dir / "target" / "cabinet" / "SQL02_target_ct_reg_cabinet.sql").read_text(encoding="utf-8"))
 
     def test_gui_reads_multi_value_sections_from_structured_config(self) -> None:
         standard, custom = ComparisonToolApp._get_multi_value_sections(

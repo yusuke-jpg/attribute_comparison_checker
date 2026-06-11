@@ -14,6 +14,7 @@ from app.idcorr_loader import load_idcorr
 from app.models import AppConfig, JobConfig, OverrideDefinition, StandardDefinition
 from app.result_writer import write_job_outputs, write_overall_outputs
 from app.snapshot_structure_compare import run_snapshot_structure_compare
+from app.sql_export import export_sql_files
 from app.standard_compare import run_standard_compare
 from app.vd_structure_compare import run_vd_structure_compare
 from app.version import __version__
@@ -114,6 +115,17 @@ def run_with_config(config_path: str | Path, logger: Callable[[str], None] | Non
     total_elapsed = perf_counter() - started_at
     log(f"出力先: {config.output.base_dir}")
     log(f"全体処理時間: {total_elapsed:.2f}s")
+    return 0
+
+
+def export_sql_with_config(config_path: str | Path, logger: Callable[[str], None] | None = None) -> int:
+    config = load_config(config_path)
+    log = logger or (lambda message: None)
+    result = export_sql_files(config)
+    log(f"SQL出力先: {result.output_dir}")
+    log(f"生成ファイル数: {len(result.generated_files)}")
+    for file_path in result.generated_files:
+        log(f"  {file_path}")
     return 0
 
 

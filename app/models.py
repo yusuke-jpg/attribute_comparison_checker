@@ -48,6 +48,14 @@ class OutputConfig:
 
 
 @dataclass(slots=True)
+class SqlExportConfig:
+    source_db: str = "oracle"
+    target_db: str = "sqlserver"
+    template_dir: Path = Path("./sql")
+    output_dir: Path = Path("./output/sql")
+
+
+@dataclass(slots=True)
 class JobConfig:
     name: str
     type: str
@@ -70,6 +78,7 @@ class AppConfig:
     idcorr: IdCorrConfig
     global_config: GlobalConfig
     output: OutputConfig
+    sql_export: SqlExportConfig
     comparison_jobs: list[JobConfig]
     root_dir: Path
     standard_definitions: dict[str, StandardDefinition] = field(default_factory=dict)

@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import yaml
 
-from app.cli import BASE_CONFIG_NAME, CONFIG_DIR, LOCAL_CONFIG_NAME, default_config_path, run_with_config
+from app.cli import BASE_CONFIG_NAME, CONFIG_DIR, LOCAL_CONFIG_NAME, default_config_path, export_sql_with_config, run_with_config
 from app.version import __version__
 
 
@@ -57,10 +57,13 @@ class ComparisonToolApp:
         self.standard_attribute_active_job = "cabinet"
         self.standard_type_name_var = tk.StringVar(value="")
         self.display_mode_var = tk.StringVar(value="diff_only")
+        self.sql_export_source_db_var = tk.StringVar(value="oracle")
+        self.sql_export_target_db_var = tk.StringVar(value="sqlserver")
         self.status_var = tk.StringVar(value="準備完了")
         self.mapping_dialog_vars: dict[str, tk.StringVar] = {}
         self.log_widget: tk.Text | None = None
         self.run_button: ttk.Button | None = None
+        self.export_sql_button: ttk.Button | None = None
         self._build_ui()
         self.load_config(self.config_path)
 
@@ -93,6 +96,8 @@ class ComparisonToolApp:
         ttk.Label(footer, textvariable=self.status_var).grid(row=0, column=3, sticky="e")
         self.run_button = ttk.Button(footer, text="実行", command=self.run_comparison)
         self.run_button.grid(row=0, column=4, padx=(8, 0))
+        self.export_sql_button = ttk.Button(footer, text="SQL出力", command=self.export_sql)
+        self.export_sql_button.grid(row=0, column=5, padx=(8, 0))
 
     def _build_process_tab(self, frame: ttk.Frame) -> None:
         frame.columnconfigure(0, weight=1)
@@ -116,6 +121,8 @@ class ComparisonToolApp:
         common_rows = [
             ("IDマッピングファイル", "idcorr.file", False),
             ("出力先フォルダ", "output.base_dir", True),
+            ("SQLテンプレート", "sql_export.template_dir", True),
+            ("SQL出力先", "sql_export.output_dir", True),
         ]
         for row_index, (label, key, is_dir) in enumerate(common_rows):
             ttk.Label(common_group, text=label).grid(row=row_index, column=0, sticky="w", pady=4)
@@ -196,6 +203,10 @@ class ComparisonToolApp:
         common.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         ttk.Label(common, text="display_mode").grid(row=0, column=0, sticky="w")
         ttk.Combobox(common, textvariable=self.display_mode_var, values=["diff_only", "all"], state="readonly", width=20).grid(row=0, column=1, sticky="w", padx=8)
+        ttk.Label(common, text="移行元DB").grid(row=0, column=2, sticky="w", padx=(16, 0))
+        ttk.Combobox(common, textvariable=self.sql_export_source_db_var, values=["oracle", "sqlserver"], state="readonly", width=16).grid(row=0, column=3, sticky="w", padx=8)
+        ttk.Label(common, text="移行先DB").grid(row=0, column=4, sticky="w", padx=(16, 0))
+        ttk.Combobox(common, textvariable=self.sql_export_target_db_var, values=["oracle", "sqlserver"], state="readonly", width=16).grid(row=0, column=5, sticky="w", padx=8)
 
         notebook = ttk.Notebook(frame)
         notebook.grid(row=1, column=0, sticky="nsew")
@@ -514,7 +525,11 @@ class ComparisonToolApp:
     def _apply_config_to_form(self) -> None:
         self.path_vars["idcorr.file"].set(self._resolve_config_path(self._get_nested(["idcorr", "file"], ""), False))
         self.path_vars["output.base_dir"].set(self._resolve_config_path(self._get_nested(["output", "base_dir"], ""), True))
+        self.path_vars["sql_export.template_dir"].set(self._resolve_config_path(self._get_nested(["sql_export", "template_dir"], "./sql"), True))
+        self.path_vars["sql_export.output_dir"].set(self._resolve_config_path(self._get_nested(["sql_export", "output_dir"], "./output/sql"), True))
         self.display_mode_var.set(self._get_nested(["output", "display_mode"], "diff_only"))
+        self.sql_export_source_db_var.set(str(self._get_nested(["sql_export", "source_db"], "oracle") or "oracle").lower())
+        self.sql_export_target_db_var.set(str(self._get_nested(["sql_export", "target_db"], "sqlserver") or "sqlserver").lower())
         self._load_standard_attribute_models()
         self._load_scope_models()
         jobs_by_name = {job["name"]: job for job in self.config_data.get("comparison_jobs", [])}
@@ -553,6 +568,10 @@ class ComparisonToolApp:
         self.config_data.setdefault("idcorr", {})["file"] = self._normalize_full_path(self.path_vars["idcorr.file"].get().strip(), False)
         self.config_data.setdefault("output", {})["base_dir"] = self._normalize_full_path(self.path_vars["output.base_dir"].get().strip(), True)
         self.config_data.setdefault("output", {})["display_mode"] = self.display_mode_var.get().strip()
+        self.config_data.setdefault("sql_export", {})["template_dir"] = self._normalize_full_path(self.path_vars["sql_export.template_dir"].get().strip(), True)
+        self.config_data.setdefault("sql_export", {})["output_dir"] = self._normalize_full_path(self.path_vars["sql_export.output_dir"].get().strip(), True)
+        self.config_data.setdefault("sql_export", {})["source_db"] = self.sql_export_source_db_var.get().strip().lower() or "oracle"
+        self.config_data.setdefault("sql_export", {})["target_db"] = self.sql_export_target_db_var.get().strip().lower() or "sqlserver"
         self._save_current_scope_states()
         self._save_standard_attribute_models()
         self._save_scope_models()
@@ -611,6 +630,29 @@ class ComparisonToolApp:
     def _finish_run(self) -> None:
         if self.run_button is not None:
             self.run_button.configure(state="normal")
+        if self.export_sql_button is not None:
+            self.export_sql_button.configure(state="normal")
+
+    def export_sql(self) -> None:
+        self.save_config(self.config_path)
+        self.status_var.set("SQL出力中")
+        if self.export_sql_button is not None:
+            self.export_sql_button.configure(state="disabled")
+        if self.run_button is not None:
+            self.run_button.configure(state="disabled")
+        self._append_log(f"SQL出力開始: {self.config_path}")
+        thread = threading.Thread(target=self._export_sql_worker, daemon=True)
+        thread.start()
+
+    def _export_sql_worker(self) -> None:
+        try:
+            export_sql_with_config(self.config_path, logger=self._threadsafe_log)
+            self.root.after(0, lambda: self.status_var.set("SQL出力完了"))
+        except Exception as exc:  # noqa: BLE001
+            self.root.after(0, lambda: messagebox.showerror("SQL出力エラー", str(exc)))
+            self.root.after(0, lambda: self.status_var.set("エラー"))
+        finally:
+            self.root.after(0, self._finish_run)
 
     def open_output_dir(self) -> None:
         output_dir = self.path_vars["output.base_dir"].get().strip()
@@ -1608,6 +1650,8 @@ class ComparisonToolApp:
             var.set(True)
         self.standard_attribute_type_var.set("キャビネット")
         self.display_mode_var.set("diff_only")
+        self.sql_export_source_db_var.set("oracle")
+        self.sql_export_target_db_var.set("sqlserver")
         for widget in self.job_exclude_widgets.values():
             self._set_text_lines(widget, [])
         for widget in self.job_multi_standard_widgets.values():
