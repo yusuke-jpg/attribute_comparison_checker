@@ -11,6 +11,7 @@ from typing import Callable
 from app.config_loader import load_config
 from app.content_compare import run_content_compare
 from app.idcorr_loader import load_idcorr
+from app.models import AppConfig, JobConfig, OverrideDefinition, StandardDefinition
 from app.result_writer import write_job_outputs, write_overall_outputs
 from app.snapshot_structure_compare import run_snapshot_structure_compare
 from app.standard_compare import run_standard_compare
@@ -98,7 +99,7 @@ def run_with_config(config_path: str | Path, logger: Callable[[str], None] | Non
             continue
         log(f"開始: {job.name}")
         job_started_at = perf_counter()
-        artifacts = _run_job(config.root_dir, job, idcorr, config.global_config.normalize, config.defaults_by_job_type)
+        artifacts = _run_job(config, job, idcorr, config.global_config.normalize)
         elapsed = perf_counter() - job_started_at
         artifacts_by_job[job.name] = artifacts
         write_job_outputs(config.output.base_dir, job.name, artifacts, config.output.display_mode)
@@ -116,31 +117,33 @@ def run_with_config(config_path: str | Path, logger: Callable[[str], None] | Non
     return 0
 
 
-def _run_job(root_dir: Path, job, idcorr, normalize_config, defaults_by_job_type):
-    _merge_job_defaults(job, defaults_by_job_type.get(job.type, {}))
+def _run_job(config: AppConfig, job, idcorr, normalize_config):
+    _merge_job_defaults(job, config.defaults_by_job_type.get(job.type, {}))
     if job.type == "document":
-        return _run_multi_file_standard_job(root_dir, job, idcorr, normalize_config, DEFAULT_DOCUMENT_OPTIONS, "source_target_name")
+        return _run_multi_file_standard_job(config, job, idcorr, normalize_config, DEFAULT_DOCUMENT_OPTIONS, "source_target_name")
     if job.type in {"cabinet", "folder"}:
         _merge_job_defaults(job, DEFAULT_FOLDER_LIKE_OPTIONS)
         if job.source_dir and job.target_dir:
-            return _run_multi_file_standard_job(root_dir, job, idcorr, normalize_config, None, "source_target_name")
-        return run_standard_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
+            return _run_multi_file_standard_job(config, job, idcorr, normalize_config, None, "source_target_name")
+        resolved_job = _resolve_job_definition(config, job, job.object_type)
+        return run_standard_compare(resolved_job, (config.root_dir / job.source).resolve(), (config.root_dir / job.target).resolve(), idcorr, normalize_config)
     if job.type == "content":
-        return run_content_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
+        return run_content_compare(job, (config.root_dir / job.source).resolve(), (config.root_dir / job.target).resolve(), idcorr, normalize_config)
     if job.type == "vd_structure":
-        return run_vd_structure_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
+        return run_vd_structure_compare(job, (config.root_dir / job.source).resolve(), (config.root_dir / job.target).resolve(), idcorr, normalize_config)
     if job.type in {"d2snapshot", "snapshot"}:
-        return run_standard_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
+        resolved_job = _resolve_job_definition(config, job, job.object_type)
+        return run_standard_compare(resolved_job, (config.root_dir / job.source).resolve(), (config.root_dir / job.target).resolve(), idcorr, normalize_config)
     if job.type == "snapshot_structure":
-        return run_snapshot_structure_compare(job, (root_dir / job.source).resolve(), (root_dir / job.target).resolve(), idcorr, normalize_config)
+        return run_snapshot_structure_compare(job, (config.root_dir / job.source).resolve(), (config.root_dir / job.target).resolve(), idcorr, normalize_config)
     raise ValueError(f"Unsupported job type: {job.type}")
 
 
-def _run_multi_file_standard_job(root_dir: Path, job, idcorr, normalize_config, defaults: dict | None, match_mode: str):
+def _run_multi_file_standard_job(config: AppConfig, job, idcorr, normalize_config, defaults: dict | None, match_mode: str):
     from app.models import JobArtifacts
 
-    source_dir = (root_dir / job.source_dir).resolve()
-    target_dir = (root_dir / job.target_dir).resolve()
+    source_dir = (config.root_dir / job.source_dir).resolve()
+    target_dir = (config.root_dir / job.target_dir).resolve()
     pattern = job.options.get("csv_file_condition", "*.csv") or "*.csv"
     artifacts = JobArtifacts()
     base_name = job.name
@@ -156,11 +159,14 @@ def _run_multi_file_standard_job(root_dir: Path, job, idcorr, normalize_config, 
         target_file = target_files.get(_multi_file_match_key(source_file.stem, match_mode))
         if target_file is None or not target_file.exists():
             continue
-        file_job = replace(job, name=f"{base_name}_{source_file.stem}", options=dict(job.options))
+        object_type = _resolve_object_type_from_filename(source_file.stem)
+        file_job = replace(job, name=f"{base_name}_{source_file.stem}", object_type=object_type, options=dict(job.options))
         file_job.options["scope_idcorr_to_current_file"] = True
+        file_job = _resolve_job_definition(config, file_job, object_type)
         partial = run_standard_compare(file_job, source_file, target_file, idcorr, normalize_config)
         artifacts.results.extend(partial.results)
         artifacts.errors.extend(partial.errors)
+        artifacts.warnings.extend(partial.warnings)
         for key, value in partial.attribute_summary.items():
             summary = artifacts.attribute_summary.setdefault(key, value)
             if summary is not value:
@@ -201,4 +207,79 @@ def _merge_job_defaults(job, defaults: dict) -> None:
             job.attribute_mappings = merged
         else:
             job.attribute_mappings = list(defaults["attribute_mappings"])
+
+
+def _resolve_job_definition(config: AppConfig, job: JobConfig, object_type: str | None) -> JobConfig:
+    standard, parent_override_name = _resolve_standard_definition(config, job.type)
+    override, has_specific_override = _resolve_override(config, job, object_type, parent_override_name)
+    single_attributes = list(dict.fromkeys([*standard.single_attributes, *override.custom_single_attributes, *job.single_attributes]))
+    repeat_attributes = list(dict.fromkeys([*standard.repeat_attributes, *override.custom_repeat_attributes, *job.repeat_attributes]))
+    if has_specific_override:
+        base_excludes = override.exclude_attributes or standard.exclude_attributes
+        base_mappings = override.attribute_mappings or standard.attribute_mappings
+        exclude_attributes = list(dict.fromkeys([*base_excludes, *job.exclude_attributes]))
+        attribute_mappings = _merge_mapping_overrides(base_mappings, job.attribute_mappings)
+    else:
+        exclude_attributes = list(dict.fromkeys([*standard.exclude_attributes, *job.exclude_attributes]))
+        attribute_mappings = _merge_mapping_overrides(standard.attribute_mappings, job.attribute_mappings)
+    multi_value_attributes = list(dict.fromkeys([*repeat_attributes, *job.multi_value_attributes]))
+    return replace(
+        job,
+        object_type=object_type or job.object_type,
+        single_attributes=single_attributes,
+        repeat_attributes=repeat_attributes,
+        exclude_attributes=exclude_attributes,
+        multi_value_attributes=multi_value_attributes,
+        attribute_mappings=attribute_mappings,
+    )
+
+
+def _resolve_standard_definition(config: AppConfig, job_type: str) -> tuple[StandardDefinition, str | None]:
+    standard = config.standard_definitions.get(job_type, StandardDefinition())
+    parent_override_name = None
+    for object_type, override in config.type_overrides.get(job_type, {}).items():
+        if override.use_as_parent:
+            parent_override_name = object_type
+            standard = StandardDefinition(
+                standard_type_name=standard.standard_type_name,
+                single_attributes=list(dict.fromkeys([*standard.single_attributes, *override.custom_single_attributes])),
+                repeat_attributes=list(dict.fromkeys([*standard.repeat_attributes, *override.custom_repeat_attributes])),
+                exclude_attributes=list(override.exclude_attributes or standard.exclude_attributes),
+                attribute_mappings=list(override.attribute_mappings or standard.attribute_mappings),
+            )
+            break
+    return standard, parent_override_name
+
+
+def _resolve_override(config: AppConfig, job: JobConfig, object_type: str | None, parent_override_name: str | None) -> tuple[OverrideDefinition, bool]:
+    if object_type:
+        if parent_override_name and object_type == parent_override_name:
+            return OverrideDefinition(), False
+        type_override = config.type_overrides.get(job.type, {}).get(object_type)
+        if type_override is not None:
+            return type_override, True
+    job_override = config.job_overrides.get(job.name)
+    if job_override is not None:
+        return job_override, True
+    return OverrideDefinition(), False
+
+
+def _merge_mapping_overrides(base: list[dict], override: list[dict]) -> list[dict]:
+    merged = list(base)
+    for item in override:
+        source = item.get("source")
+        if source:
+            merged = [existing for existing in merged if existing.get("source") != source]
+        merged.append(item)
+    return merged
+
+
+def _resolve_object_type_from_filename(stem: str) -> str | None:
+    lowered = stem.lower()
+    for marker in ("_source_", "_target_"):
+        if marker not in lowered:
+            continue
+        resolved = stem[lowered.index(marker) + len(marker):]
+        return resolved or None
+    return None
 

@@ -42,9 +42,20 @@ class ComparisonToolApp:
         self.job_exclude_views: dict[str, ttk.Treeview] = {}
         self.job_exclude_models: dict[str, list[str]] = {}
         self.job_dump_classifications: dict[str, dict[str, str]] = {}
+        self.job_scope_vars: dict[str, tk.StringVar] = {}
+        self.job_scope_value_maps: dict[str, dict[str, str]] = {}
+        self.job_scope_selectors: dict[str, ttk.Combobox] = {}
+        self.job_scope_states: dict[str, dict[str, dict[str, list | dict]]] = {}
+        self.job_scope_inherited_states: dict[str, dict[str, dict[str, list | dict]]] = {}
+        self.job_active_scope_keys: dict[str, str] = {}
+        self.job_parent_scope_vars: dict[str, tk.BooleanVar] = {}
+        self.job_parent_scope_checks: dict[str, ttk.Checkbutton] = {}
         self.standard_attribute_models: dict[str, list[str]] = {}
+        self.standard_type_name_models: dict[str, str] = {}
         self.standard_attribute_view: ttk.Treeview | None = None
         self.standard_attribute_type_var = tk.StringVar(value="キャビネット")
+        self.standard_attribute_active_job = "cabinet"
+        self.standard_type_name_var = tk.StringVar(value="")
         self.display_mode_var = tk.StringVar(value="diff_only")
         self.status_var = tk.StringVar(value="準備完了")
         self.mapping_dialog_vars: dict[str, tk.StringVar] = {}
@@ -202,18 +213,21 @@ class ComparisonToolApp:
         types = [self._job_display_name(job_name) for job_name in JOB_NAMES]
         selector = ttk.Combobox(controls, textvariable=self.standard_attribute_type_var, values=types, state="readonly", width=20)
         selector.grid(row=0, column=1, sticky="w", padx=8)
-        selector.bind("<<ComboboxSelected>>", lambda _event: self._refresh_standard_attribute_view())
-        ttk.Button(controls, text="追加", command=self._add_standard_attribute).grid(row=0, column=2, padx=(8, 4))
-        ttk.Button(controls, text="削除", command=self._remove_standard_attribute).grid(row=0, column=3)
+        selector.bind("<<ComboboxSelected>>", lambda _event: self._on_standard_attribute_job_changed())
+        ttk.Label(controls, text="標準タイプ名").grid(row=0, column=2, sticky="w", padx=(16, 0))
+        ttk.Entry(controls, textvariable=self.standard_type_name_var, width=24).grid(row=0, column=3, sticky="w", padx=8)
+        ttk.Button(controls, text="追加", command=self._add_standard_attribute).grid(row=0, column=4, padx=(8, 4))
+        ttk.Button(controls, text="削除", command=self._remove_standard_attribute).grid(row=0, column=5)
 
-        tree = ttk.Treeview(frame, columns=("attribute_name",), show="headings", height=18)
+        tree = ttk.Treeview(frame, columns=("attribute_name",), show="headings", height=18, selectmode="extended")
         tree.heading("attribute_name", text="属性名")
         tree.column("attribute_name", width=420, anchor="w")
         tree.grid(row=1, column=0, sticky="nsew")
+        self._bind_select_all(tree)
         self.standard_attribute_view = tree
 
     def _build_job_settings(self, frame: ttk.Frame, job_name: str) -> None:
-        if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"}:
+        if job_name in JOB_NAMES:
             self._build_dump_job_settings(frame, job_name)
             return
 
@@ -273,16 +287,39 @@ class ComparisonToolApp:
 
         top_controls = ttk.Frame(frame)
         top_controls.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
-        ttk.Button(top_controls, text="Documentum Dumpから属性読込", command=lambda job=job_name: self._open_dump_dialog(job)).grid(row=0, column=0, sticky="w")
+        if job_name in MULTI_FILE_JOB_NAMES:
+            ttk.Label(top_controls, text="設定対象").grid(row=0, column=0, sticky="w", padx=(0, 8))
+            scope_var = tk.StringVar(value="標準")
+            self.job_scope_vars[job_name] = scope_var
+            selector = ttk.Combobox(top_controls, textvariable=scope_var, state="readonly", width=28)
+            self.job_scope_selectors[job_name] = selector
+            selector.grid(row=0, column=1, sticky="w", padx=(0, 8))
+            selector.bind("<<ComboboxSelected>>", lambda _event, job=job_name: self._on_scope_selected(job))
+            ttk.Button(top_controls, text="タイプ追加", command=lambda job=job_name: self._open_add_custom_type_dialog(job)).grid(row=0, column=2, sticky="w", padx=(0, 8))
+            ttk.Button(top_controls, text="属性コピー", command=lambda job=job_name: self._open_copy_custom_type_dialog(job)).grid(row=0, column=3, sticky="w", padx=(0, 8))
+            parent_var = tk.BooleanVar(value=False)
+            self.job_parent_scope_vars[job_name] = parent_var
+            check = ttk.Checkbutton(top_controls, text="親タイプにする", variable=parent_var, command=lambda job=job_name: self._toggle_parent_scope(job))
+            self.job_parent_scope_checks[job_name] = check
+            check.grid(row=0, column=4, sticky="w", padx=(0, 8))
+        dump_button_column = 2 if job_name in MULTI_FILE_JOB_NAMES else 0
+        if job_name in MULTI_FILE_JOB_NAMES:
+            dump_button_column = 5
+        ttk.Button(top_controls, text="Documentum Dumpから属性読込", command=lambda job=job_name: self._open_dump_dialog(job)).grid(row=0, column=dump_button_column, sticky="w")
 
         pool_frame = ttk.LabelFrame(frame, text="属性一覧", padding=8)
         pool_frame.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
         pool_frame.columnconfigure(0, weight=1)
-        pool_frame.rowconfigure(0, weight=1)
-        pool_tree = ttk.Treeview(pool_frame, columns=("attribute_name",), show="headings", height=12)
+        pool_frame.rowconfigure(1, weight=1)
+        pool_tools = ttk.Frame(pool_frame)
+        pool_tools.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        ttk.Button(pool_tools, text="追加", command=lambda job=job_name: self._open_attribute_picker(job, "pool")).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(pool_tools, text="削除", command=lambda job=job_name: self._remove_selected_attribute(job, "pool")).grid(row=0, column=1)
+        pool_tree = ttk.Treeview(pool_frame, columns=("attribute_name",), show="headings", height=12, selectmode="extended")
         pool_tree.heading("attribute_name", text="属性名")
         pool_tree.column("attribute_name", width=260, anchor="w")
-        pool_tree.grid(row=0, column=0, sticky="nsew")
+        pool_tree.grid(row=1, column=0, sticky="nsew")
+        self._bind_select_all(pool_tree)
         self.job_attribute_pool_views[job_name] = pool_tree
         self.job_attribute_pool_models[job_name] = []
         self.job_dump_classifications[job_name] = {}
@@ -305,10 +342,11 @@ class ComparisonToolApp:
         single_frame.grid(row=0, column=0, sticky="nsew", pady=(0, 8))
         single_frame.columnconfigure(0, weight=1)
         single_frame.rowconfigure(0, weight=1)
-        single_tree = ttk.Treeview(single_frame, columns=("attribute_name",), show="headings", height=8)
+        single_tree = ttk.Treeview(single_frame, columns=("attribute_name",), show="headings", height=8, selectmode="extended")
         single_tree.heading("attribute_name", text="属性名")
         single_tree.column("attribute_name", width=260, anchor="w")
         single_tree.grid(row=0, column=0, sticky="nsew")
+        self._bind_select_all(single_tree)
         self.job_single_attribute_views[job_name] = single_tree
         self.job_single_attribute_models[job_name] = []
 
@@ -316,10 +354,11 @@ class ComparisonToolApp:
         repeat_frame.grid(row=1, column=0, sticky="nsew")
         repeat_frame.columnconfigure(0, weight=1)
         repeat_frame.rowconfigure(0, weight=1)
-        repeat_tree = ttk.Treeview(repeat_frame, columns=("attribute_name",), show="headings", height=8)
+        repeat_tree = ttk.Treeview(repeat_frame, columns=("attribute_name",), show="headings", height=8, selectmode="extended")
         repeat_tree.heading("attribute_name", text="属性名")
         repeat_tree.column("attribute_name", width=260, anchor="w")
         repeat_tree.grid(row=0, column=0, sticky="nsew")
+        self._bind_select_all(repeat_tree)
         self.job_repeat_attribute_views[job_name] = repeat_tree
         self.job_repeat_attribute_models[job_name] = []
 
@@ -477,6 +516,7 @@ class ComparisonToolApp:
         self.path_vars["output.base_dir"].set(self._resolve_config_path(self._get_nested(["output", "base_dir"], ""), True))
         self.display_mode_var.set(self._get_nested(["output", "display_mode"], "diff_only"))
         self._load_standard_attribute_models()
+        self._load_scope_models()
         jobs_by_name = {job["name"]: job for job in self.config_data.get("comparison_jobs", [])}
         for job_name in JOB_NAMES:
             job = jobs_by_name.get(job_name, {})
@@ -494,40 +534,28 @@ class ComparisonToolApp:
             job = jobs_by_name.get(job_name, {})
             effective_job = self._effective_job_settings(job_name, job)
             var.set(True)
-            if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"}:
-                self.job_exclude_models[job_name] = list(effective_job.get("exclude_attributes", []))
-                self._refresh_attribute_table(self.job_exclude_views[job_name], self.job_exclude_models[job_name])
-                standard_attrs, custom_attrs = self._get_multi_value_sections(effective_job.get("multi_value_attributes", {}))
-                repeat_attrs = self._merge_lines(standard_attrs, custom_attrs)
-                known_attrs = self._ordered_unique(
-                    [
-                        *self.standard_attribute_models.get(job_name, []),
-                        *self.job_single_attribute_models.get(job_name, []),
-                        *repeat_attrs,
-                        *self.job_exclude_models[job_name],
-                        *[item.get("source", "") for item in effective_job.get("attribute_mappings", [])],
-                    ]
-                )
-                self.job_repeat_attribute_models[job_name] = repeat_attrs
-                self.job_single_attribute_models[job_name] = [attr for attr in known_attrs if attr and attr not in repeat_attrs]
-                self.job_attribute_pool_models[job_name] = []
-                self._refresh_attribute_table(self.job_single_attribute_views[job_name], self.job_single_attribute_models[job_name])
-                self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], self.job_repeat_attribute_models[job_name])
-                self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
+            if job_name in JOB_NAMES:
+                self._configure_scope_selector(job_name)
+                scope_name = "standard"
+                if job_name in MULTI_FILE_JOB_NAMES:
+                    scope_name = self._selected_scope_key(job_name, "standard")
+                self._load_scope_into_views(job_name, scope_name)
             else:
                 self._set_text_lines(self.job_exclude_widgets[job_name], effective_job.get("exclude_attributes", []))
                 standard_attrs, custom_attrs = self._get_multi_value_sections(effective_job.get("multi_value_attributes", {}))
                 self._set_text_lines(self.job_multi_standard_widgets[job_name], standard_attrs)
                 self._set_text_lines(self.job_multi_custom_widgets[job_name], custom_attrs)
-            self.job_mapping_models[job_name] = list(effective_job.get("attribute_mappings", []))
-            self._refresh_mapping_view(job_name)
+                self.job_mapping_models[job_name] = list(effective_job.get("attribute_mappings", []))
+                self._refresh_mapping_view(job_name)
         self._refresh_standard_attribute_view()
 
     def _apply_form_to_config(self) -> None:
         self.config_data.setdefault("idcorr", {})["file"] = self._normalize_full_path(self.path_vars["idcorr.file"].get().strip(), False)
         self.config_data.setdefault("output", {})["base_dir"] = self._normalize_full_path(self.path_vars["output.base_dir"].get().strip(), True)
         self.config_data.setdefault("output", {})["display_mode"] = self.display_mode_var.get().strip()
+        self._save_current_scope_states()
         self._save_standard_attribute_models()
+        self._save_scope_models()
         jobs = self.config_data.setdefault("comparison_jobs", [])
         jobs_by_name = {job["name"]: job for job in jobs}
         for job_name, enabled_var in self.job_enabled_vars.items():
@@ -543,20 +571,21 @@ class ComparisonToolApp:
                 self._apply_job_paths_to_config(job_name, job)
             job_defaults = self._job_defaults(job_name)
             default_standard, default_custom = self._get_multi_value_sections(job_defaults.get("multi_value_attributes", {}))
-            if job_name in {"document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"}:
-                job["exclude_attributes"] = self._diff_lines(self.job_exclude_models[job_name], job_defaults.get("exclude_attributes", []))
-                standard_attribute_set = set(self.standard_attribute_models.get(job_name, []))
-                current_standard = [attr for attr in self.job_repeat_attribute_models[job_name] if attr in standard_attribute_set]
-                current_custom = [attr for attr in self.job_repeat_attribute_models[job_name] if attr not in standard_attribute_set]
+            if job_name in JOB_NAMES:
+                job.pop("exclude_attributes", None)
+                job.pop("multi_value_attributes", None)
+                job.pop("attribute_mappings", None)
+                job.pop("single_attributes", None)
+                job.pop("repeat_attributes", None)
             else:
                 job["exclude_attributes"] = self._diff_lines(self._get_text_lines(self.job_exclude_widgets[job_name]), job_defaults.get("exclude_attributes", []))
                 current_standard = self._get_text_lines(self.job_multi_standard_widgets[job_name])
                 current_custom = self._get_text_lines(self.job_multi_custom_widgets[job_name])
-            job["multi_value_attributes"] = {
-                "standard": self._diff_lines(current_standard, default_standard),
-                "custom": self._diff_lines(current_custom, default_custom),
-            }
-            job["attribute_mappings"] = self._diff_mappings(self.job_mapping_models[job_name], job_defaults.get("attribute_mappings", []))
+                job["multi_value_attributes"] = {
+                    "standard": self._diff_lines(current_standard, default_standard),
+                    "custom": self._diff_lines(current_custom, default_custom),
+                }
+                job["attribute_mappings"] = self._diff_mappings(self.job_mapping_models[job_name], job_defaults.get("attribute_mappings", []))
         self.config_data["comparison_jobs"] = [jobs_by_name[name] for name in JOB_NAMES if name in jobs_by_name]
 
     def run_comparison(self) -> None:
@@ -691,6 +720,17 @@ class ComparisonToolApp:
         for index, value in enumerate(values):
             tree.insert("", "end", iid=str(index), values=(value,))
 
+    @staticmethod
+    def _bind_select_all(tree: ttk.Treeview) -> None:
+        def select_all(_event=None):
+            children = tree.get_children()
+            if children:
+                tree.selection_set(children)
+            return "break"
+
+        tree.bind("<Control-a>", select_all)
+        tree.bind("<Control-A>", select_all)
+
     def _selected_attribute_value(self, tree: ttk.Treeview, values: list[str]) -> str | None:
         selection = tree.selection()
         if not selection:
@@ -708,7 +748,7 @@ class ComparisonToolApp:
         if not moved:
             return
         remaining = [value for value in source_values if value not in moved]
-        updated_target = self._ordered_unique([*target_values, *moved])
+        updated_target = self._sorted_unique([*target_values, *moved])
         self._set_attribute_model(job_name, source_kind, remaining)
         self._set_attribute_model(job_name, target_kind, updated_target)
         self._refresh_attribute_table(self._attribute_view(job_name, source_kind), remaining)
@@ -753,20 +793,30 @@ class ComparisonToolApp:
         if not classifications:
             messagebox.showinfo("確認", "先に dump を読み込んでください。")
             return
+        active_scope = self.job_active_scope_keys.get(job_name, "standard")
+        standard_single: set[str] = set()
+        standard_repeat: set[str] = set()
+        if active_scope != "standard":
+            standard_state = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], []))
+            standard_single = set(standard_state["single"])
+            standard_repeat = set(standard_state["repeat"])
         singles = list(self.job_single_attribute_models[job_name])
         repeats = list(self.job_repeat_attribute_models[job_name])
         pool = list(self.job_attribute_pool_models[job_name])
         for attr, attr_type in classifications.items():
             if attr in singles or attr in repeats:
                 continue
+            if active_scope != "standard" and (attr in standard_single or attr in standard_repeat):
+                pool = [value for value in pool if value != attr]
+                continue
             if attr_type == "repeat":
                 repeats.append(attr)
             else:
                 singles.append(attr)
             pool = [value for value in pool if value != attr]
-        self.job_single_attribute_models[job_name] = self._ordered_unique(singles)
-        self.job_repeat_attribute_models[job_name] = self._ordered_unique(repeats)
-        self.job_attribute_pool_models[job_name] = self._ordered_unique(pool)
+        self.job_single_attribute_models[job_name] = self._sorted_unique(singles)
+        self.job_repeat_attribute_models[job_name] = self._sorted_unique(repeats)
+        self.job_attribute_pool_models[job_name] = self._sorted_unique(pool)
         self._refresh_attribute_table(self.job_single_attribute_views[job_name], self.job_single_attribute_models[job_name])
         self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], self.job_repeat_attribute_models[job_name])
         self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
@@ -788,9 +838,13 @@ class ComparisonToolApp:
                 messagebox.showerror("dump読込エラー", str(exc), parent=dialog)
                 return
             self.job_dump_classifications[job_name] = classifications
-            existing = set(self.job_single_attribute_models[job_name]) | set(self.job_repeat_attribute_models[job_name])
-            pool = [attr for attr in classifications if attr not in existing]
-            self.job_attribute_pool_models[job_name] = self._ordered_unique(pool)
+            self.job_single_attribute_models[job_name] = []
+            self.job_repeat_attribute_models[job_name] = []
+            self._refresh_attribute_table(self.job_single_attribute_views[job_name], [])
+            self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], [])
+            excluded_for_pool = self._excluded_attributes_for_dump_pool(job_name)
+            pool = [attr for attr in classifications if attr not in excluded_for_pool]
+            self.job_attribute_pool_models[job_name] = self._sorted_unique(pool)
             self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
             dialog.destroy()
 
@@ -842,7 +896,7 @@ class ComparisonToolApp:
             if not value:
                 messagebox.showinfo("確認", "属性名を入力してください。", parent=dialog)
                 return
-            updated = self._ordered_unique([*self._attribute_model(job_name, target_kind), value])
+            updated = self._sorted_unique([*self._attribute_model(job_name, target_kind), value])
             self._set_attribute_model(job_name, target_kind, updated)
             self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated)
             dialog.destroy()
@@ -862,6 +916,24 @@ class ComparisonToolApp:
         self._set_attribute_model(job_name, target_kind, updated)
         self._refresh_attribute_table(view, updated)
 
+    def _excluded_attributes_for_dump_pool(self, job_name: str) -> set[str]:
+        excluded: set[str] = set()
+        active_scope = self.job_active_scope_keys.get(job_name, "standard")
+        if active_scope == "standard":
+            return excluded
+        standard_state = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], []))
+        excluded.update(standard_state["single"])
+        excluded.update(standard_state["repeat"])
+        if job_name in MULTI_FILE_JOB_NAMES:
+            for scope_name, state in self.job_scope_states.get(job_name, {}).items():
+                if scope_name in {"standard", active_scope}:
+                    continue
+                if state.get("use_as_parent", False):
+                    excluded.update(state["single"])
+                    excluded.update(state["repeat"])
+                    break
+        return excluded
+
     def _combined_known_attributes(self, job_name: str) -> list[str]:
         return self._ordered_unique(
             [
@@ -873,20 +945,339 @@ class ComparisonToolApp:
         )
 
     def _load_standard_attribute_models(self) -> None:
-        raw = (((self.config_data.get("global") or {}).get("standard_attributes")) or {})
+        raw = (((self.config_data.get("global") or {}).get("standard_definitions")) or {})
         for job_name in JOB_NAMES:
-            self.standard_attribute_models[job_name] = list(raw.get(job_name, []) or [])
+            item = raw.get(job_name, {}) or {}
+            self.standard_type_name_models[job_name] = str(item.get("standard_type_name", "") or "")
+            self.standard_attribute_models[job_name] = self._sorted_unique(
+                [*list(item.get("single_attributes", []) or []), *list(item.get("repeat_attributes", []) or [])]
+            )
 
     def _save_standard_attribute_models(self) -> None:
+        pass
+
+    def _load_scope_models(self) -> None:
+        self.job_scope_states = {job_name: {} for job_name in JOB_NAMES}
+        self.job_scope_inherited_states = {job_name: {} for job_name in JOB_NAMES}
+        global_defs = (((self.config_data.get("global") or {}).get("standard_definitions")) or {})
+        type_overrides = self.config_data.get("type_overrides", {}) or {}
+        job_overrides = self.config_data.get("job_overrides", {}) or {}
+        for job_name in JOB_NAMES:
+            standard = global_defs.get(job_name, {}) or {}
+            self.job_scope_states[job_name]["standard"] = self._build_scope_state(
+                standard.get("single_attributes", []),
+                standard.get("repeat_attributes", []),
+                standard.get("exclude_attributes", []),
+                standard.get("attribute_mappings", []),
+            )
+            self.job_scope_inherited_states[job_name]["standard"] = self._build_scope_state([], [], [], [])
+            if job_name in MULTI_FILE_JOB_NAMES:
+                for object_type, item in (type_overrides.get(job_name, {}) or {}).items():
+                    standard_excludes = list(standard.get("exclude_attributes", []) or [])
+                    standard_mappings = list(standard.get("attribute_mappings", []) or [])
+                    inherited = self._build_scope_state(
+                        standard.get("single_attributes", []),
+                        standard.get("repeat_attributes", []),
+                        standard_excludes,
+                        standard_mappings,
+                    )
+                    self.job_scope_inherited_states[job_name][object_type] = inherited
+                    self.job_scope_states[job_name][object_type] = self._build_scope_state(
+                        item.get("custom_single_attributes", []),
+                        item.get("custom_repeat_attributes", []),
+                        item.get("exclude_attributes", standard_excludes),
+                        item.get("attribute_mappings", standard_mappings),
+                        bool(item.get("use_as_parent", False)),
+                    )
+            else:
+                item = job_overrides.get(job_name, {}) or {}
+                standard_excludes = list(standard.get("exclude_attributes", []) or [])
+                standard_mappings = list(standard.get("attribute_mappings", []) or [])
+                self.job_scope_inherited_states[job_name]["job_override"] = self._build_scope_state(
+                    standard.get("single_attributes", []),
+                    standard.get("repeat_attributes", []),
+                    standard_excludes,
+                    standard_mappings,
+                )
+                self.job_scope_states[job_name]["job_override"] = self._build_scope_state(
+                    item.get("custom_single_attributes", []),
+                    item.get("custom_repeat_attributes", []),
+                    item.get("exclude_attributes", standard_excludes),
+                    item.get("attribute_mappings", standard_mappings),
+                    bool(item.get("use_as_parent", False)),
+                )
+
+    def _save_scope_models(self) -> None:
+        self.standard_type_name_models[self.standard_attribute_active_job] = self.standard_type_name_var.get().strip()
         global_data = self.config_data.setdefault("global", {})
-        global_data["standard_attributes"] = {job_name: list(self.standard_attribute_models.get(job_name, [])) for job_name in JOB_NAMES}
+        standard_definitions: dict[str, dict] = {}
+        type_overrides: dict[str, dict] = {}
+        job_overrides: dict[str, dict] = {}
+        for job_name in JOB_NAMES:
+            states = self.job_scope_states.get(job_name, {})
+            standard_state = states.get("standard", self._build_scope_state([], [], [], []))
+            standard_definitions[job_name] = {
+                "standard_type_name": self.standard_type_name_models.get(job_name, "").strip() or None,
+                "single_attributes": list(standard_state["single"]),
+                "repeat_attributes": list(standard_state["repeat"]),
+                "exclude_attributes": list(standard_state["exclude"]),
+                "attribute_mappings": list(standard_state["mappings"]),
+            }
+            if job_name in MULTI_FILE_JOB_NAMES:
+                overrides = {}
+                for scope_name, state in states.items():
+                    if scope_name == "standard":
+                        continue
+                    overrides[scope_name] = {
+                        "custom_single_attributes": list(state["single"]),
+                        "custom_repeat_attributes": list(state["repeat"]),
+                        "exclude_attributes": list(state["exclude"]),
+                        "attribute_mappings": list(state["mappings"]),
+                        "use_as_parent": bool(state.get("use_as_parent", False)),
+                    }
+                if overrides:
+                    type_overrides[job_name] = overrides
+            else:
+                state = states.get("job_override")
+                if state and any(state[key] for key in ("single", "repeat", "exclude", "mappings")):
+                    job_overrides[job_name] = {
+                        "custom_single_attributes": list(state["single"]),
+                        "custom_repeat_attributes": list(state["repeat"]),
+                        "exclude_attributes": list(state["exclude"]),
+                        "attribute_mappings": list(state["mappings"]),
+                        "use_as_parent": bool(state.get("use_as_parent", False)),
+                    }
+        global_data["standard_definitions"] = standard_definitions
+        self.config_data["type_overrides"] = type_overrides
+        self.config_data["job_overrides"] = job_overrides
+        global_data.pop("standard_attributes", None)
+        if "global" in self.config_data:
+            self.config_data["global"].pop("defaults", None)
+
+    @staticmethod
+    def _build_scope_state(single: list[str], repeat: list[str], exclude: list[str], mappings: list[dict], use_as_parent: bool = False) -> dict[str, list | dict]:
+        return {
+            "single": list(single or []),
+            "repeat": list(repeat or []),
+            "exclude": list(exclude or []),
+            "mappings": [dict(item) for item in mappings or []],
+            "pool": [],
+            "dump_classifications": {},
+            "use_as_parent": use_as_parent,
+        }
+
+    def _build_custom_scope_state_from_standard(self, job_name: str) -> dict[str, list | dict]:
+        standard = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], []))
+        return self._build_scope_state([], [], list(standard["exclude"]), list(standard["mappings"]))
+
+    def _configure_scope_selector(self, job_name: str) -> None:
+        selector = self.job_scope_selectors.get(job_name)
+        if selector is None:
+            return
+        previous_key = self.job_active_scope_keys.get(job_name, self._selected_scope_key(job_name))
+        scopes = list(self.job_scope_states.get(job_name, {}).keys())
+        display_map = {
+            scope: self._scope_display_name(scope, bool(self.job_scope_states.get(job_name, {}).get(scope, {}).get("use_as_parent", False)))
+            for scope in scopes
+        }
+        self.job_scope_value_maps[job_name] = {display: scope for scope, display in display_map.items()}
+        selector["values"] = list(display_map.values())
+        selected_display = display_map.get(previous_key)
+        if selected_display:
+            self.job_scope_vars[job_name].set(selected_display)
+        elif scopes:
+            self.job_scope_vars[job_name].set(display_map.get(scopes[0], "標準"))
+        else:
+            self.job_scope_vars[job_name].set("標準")
+        self.job_active_scope_keys[job_name] = self._selected_scope_key(job_name)
+        self._refresh_parent_scope_control(job_name)
+
+    def _on_scope_selected(self, job_name: str) -> None:
+        previous_scope = self.job_active_scope_keys.get(job_name, "standard")
+        self._save_scope_state(job_name, scope_name=previous_scope)
+        next_scope = self._selected_scope_key(job_name)
+        self.job_active_scope_keys[job_name] = next_scope
+        self._load_scope_into_views(job_name, next_scope)
+        self._refresh_parent_scope_control(job_name)
+
+    def _toggle_parent_scope(self, job_name: str) -> None:
+        if job_name not in MULTI_FILE_JOB_NAMES:
+            return
+        scope_name = self.job_active_scope_keys.get(job_name, self._selected_scope_key(job_name))
+        if scope_name == "standard":
+            self._refresh_parent_scope_control(job_name)
+            return
+        enabled = bool(self.job_parent_scope_vars[job_name].get())
+        for name, state in self.job_scope_states.get(job_name, {}).items():
+            if name == "standard":
+                continue
+            state["use_as_parent"] = False
+        self.job_scope_states[job_name].setdefault(scope_name, self._build_scope_state([], [], [], []))["use_as_parent"] = enabled
+        self._configure_scope_selector(job_name)
+        self.job_scope_vars[job_name].set(self._scope_display_name(scope_name))
+        self._refresh_parent_scope_control(job_name)
+
+    def _refresh_parent_scope_control(self, job_name: str) -> None:
+        check = getattr(self, "job_parent_scope_checks", {}).get(job_name)
+        var = getattr(self, "job_parent_scope_vars", {}).get(job_name)
+        if check is None or var is None:
+            return
+        scope_name = self.job_active_scope_keys.get(job_name, self._selected_scope_key(job_name))
+        is_custom_scope = scope_name != "standard"
+        use_as_parent = bool(self.job_scope_states.get(job_name, {}).get(scope_name, {}).get("use_as_parent", False))
+        var.set(use_as_parent)
+        check.configure(state="normal" if is_custom_scope else "disabled")
+
+    def _open_add_custom_type_dialog(self, job_name: str) -> None:
+        dialog = tk.Toplevel(self.root)
+        dialog.title("カスタムタイプ追加")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.columnconfigure(1, weight=1)
+        value_var = tk.StringVar()
+        ttk.Label(dialog, text="タイプ名").grid(row=0, column=0, sticky="w", padx=8, pady=8)
+        ttk.Entry(dialog, textvariable=value_var).grid(row=0, column=1, sticky="ew", padx=8, pady=8)
+
+        def add_type() -> None:
+            type_name = value_var.get().strip()
+            if not type_name:
+                messagebox.showinfo("確認", "タイプ名を入力してください。", parent=dialog)
+                return
+            if type_name == "standard":
+                messagebox.showinfo("確認", "standard は予約済みです。別のタイプ名を入力してください。", parent=dialog)
+                return
+            states = self.job_scope_states.setdefault(job_name, {})
+            if type_name in states:
+                messagebox.showinfo("確認", "同名のタイプが既に存在します。", parent=dialog)
+                return
+            self._save_scope_state(job_name)
+            standard = states.get("standard", self._build_scope_state([], [], [], []))
+            self.job_scope_inherited_states.setdefault(job_name, {})[type_name] = self._build_scope_state(
+                standard["single"],
+                standard["repeat"],
+                standard["exclude"],
+                standard["mappings"],
+            )
+            states[type_name] = self._build_custom_scope_state_from_standard(job_name)
+            self._configure_scope_selector(job_name)
+            self.job_scope_vars[job_name].set(
+                self._scope_display_name(type_name, bool(states[type_name].get("use_as_parent", False)))
+            )
+            self._load_scope_into_views(job_name, type_name)
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
+        ttk.Button(buttons, text="追加", command=add_type).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(buttons, text="キャンセル", command=dialog.destroy).grid(row=0, column=1)
+
+    def _open_copy_custom_type_dialog(self, job_name: str) -> None:
+        current_scope = self.job_active_scope_keys.get(job_name, self._selected_scope_key(job_name))
+        if current_scope == "standard":
+            messagebox.showinfo("確認", "コピー先としてカスタムタイプを選択してください。")
+            return
+        source_candidates = [
+            scope_name
+            for scope_name in self.job_scope_states.get(job_name, {})
+            if scope_name not in {"standard", current_scope}
+        ]
+        if not source_candidates:
+            messagebox.showinfo("確認", "コピー元にできるカスタムタイプがありません。")
+            return
+        dialog = tk.Toplevel(self.root)
+        dialog.title("カスタムタイプ属性コピー")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.columnconfigure(1, weight=1)
+        source_var = tk.StringVar(value=source_candidates[0])
+        ttk.Label(dialog, text="コピー元").grid(row=0, column=0, sticky="w", padx=8, pady=8)
+        ttk.Combobox(dialog, textvariable=source_var, values=source_candidates, state="readonly", width=28).grid(
+            row=0, column=1, sticky="ew", padx=8, pady=8
+        )
+
+        def copy_attributes() -> None:
+            source_scope = source_var.get().strip()
+            if not source_scope:
+                messagebox.showinfo("確認", "コピー元を選択してください。", parent=dialog)
+                return
+            self._save_scope_state(job_name)
+            if not self._copy_custom_type_attributes(job_name, source_scope, current_scope):
+                messagebox.showerror("コピーエラー", "コピー元またはコピー先のタイプが見つかりません。", parent=dialog)
+                return
+            self._load_scope_into_views(job_name, current_scope)
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog)
+        buttons.grid(row=1, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
+        ttk.Button(buttons, text="コピー", command=copy_attributes).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(buttons, text="キャンセル", command=dialog.destroy).grid(row=0, column=1)
+
+    def _copy_custom_type_attributes(self, job_name: str, source_scope: str, target_scope: str) -> bool:
+        source_state = self.job_scope_states.get(job_name, {}).get(source_scope)
+        target_state = self.job_scope_states.get(job_name, {}).get(target_scope)
+        if source_state is None or target_state is None:
+            return False
+        target_state["single"] = self._sorted_unique(list(source_state.get("single", [])))
+        target_state["repeat"] = self._sorted_unique(list(source_state.get("repeat", [])))
+        return True
+
+    def _save_current_scope_states(self) -> None:
+        for job_name in JOB_NAMES:
+            self._save_scope_state(job_name)
+
+    def _save_scope_state(self, job_name: str, scope_name: str | None = None) -> None:
+        default_scope = "standard" if job_name in MULTI_FILE_JOB_NAMES else "job_override"
+        scope_name = scope_name or self.job_active_scope_keys.get(job_name) or self._selected_scope_key(job_name, default_scope)
+        if not scope_name:
+            return
+        self.job_scope_states.setdefault(job_name, {})[scope_name] = {
+            "single": list(self.job_single_attribute_models.get(job_name, [])),
+            "repeat": list(self.job_repeat_attribute_models.get(job_name, [])),
+            "exclude": list(self.job_exclude_models.get(job_name, [])),
+            "mappings": [dict(item) for item in self.job_mapping_models.get(job_name, [])],
+            "pool": list(self.job_attribute_pool_models.get(job_name, [])),
+            "dump_classifications": dict(self.job_dump_classifications.get(job_name, {})),
+            "use_as_parent": bool(self.job_scope_states.get(job_name, {}).get(scope_name, {}).get("use_as_parent", False)),
+        }
+
+    def _load_scope_into_views(self, job_name: str, scope_name: str) -> None:
+        state = self.job_scope_states.get(job_name, {}).get(scope_name, self._build_scope_state([], [], [], []))
+        self.job_active_scope_keys[job_name] = scope_name
+        self.job_single_attribute_models[job_name] = self._sorted_unique(list(state["single"]))
+        self.job_repeat_attribute_models[job_name] = self._sorted_unique(list(state["repeat"]))
+        self.job_exclude_models[job_name] = self._sorted_unique(list(state["exclude"]))
+        self.job_mapping_models[job_name] = [dict(item) for item in state["mappings"]]
+        self.job_attribute_pool_models[job_name] = self._sorted_unique(list(state.get("pool", [])))
+        self.job_dump_classifications[job_name] = dict(state.get("dump_classifications", {}))
+        self._refresh_attribute_table(self.job_single_attribute_views[job_name], self.job_single_attribute_models[job_name])
+        self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], self.job_repeat_attribute_models[job_name])
+        self._refresh_attribute_table(self.job_exclude_views[job_name], self.job_exclude_models[job_name])
+        self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
+        self._refresh_mapping_view(job_name)
+
+    def _selected_scope_key(self, job_name: str, default: str = "standard") -> str:
+        scope_var = self.job_scope_vars.get(job_name)
+        display = scope_var.get() if scope_var is not None else self._scope_display_name(default)
+        return self.job_scope_value_maps.get(job_name, {}).get(display, default)
+
+    @staticmethod
+    def _scope_display_name(scope_name: str, use_as_parent: bool = False) -> str:
+        if scope_name == "standard":
+            return "標準"
+        return f"{scope_name} [親]" if use_as_parent else scope_name
 
     def _refresh_standard_attribute_view(self) -> None:
         if self.standard_attribute_view is None:
             return
-        job_name = self._job_name_from_display_name(self.standard_attribute_type_var.get())
-        values = self.standard_attribute_models.get(job_name, [])
+        current_job = self._job_name_from_display_name(self.standard_attribute_type_var.get())
+        self.standard_attribute_active_job = current_job
+        self.standard_type_name_var.set(self.standard_type_name_models.get(current_job, ""))
+        values = self.standard_attribute_models.get(current_job, [])
         self._refresh_attribute_table(self.standard_attribute_view, values)
+
+    def _on_standard_attribute_job_changed(self) -> None:
+        self.standard_type_name_models[self.standard_attribute_active_job] = self.standard_type_name_var.get().strip()
+        self._refresh_standard_attribute_view()
 
     def _add_standard_attribute(self) -> None:
         dialog = tk.Toplevel(self.root)
@@ -904,7 +1295,7 @@ class ComparisonToolApp:
                 messagebox.showinfo("確認", "属性名を入力してください。", parent=dialog)
                 return
             job_name = self._job_name_from_display_name(self.standard_attribute_type_var.get())
-            self.standard_attribute_models[job_name] = self._ordered_unique([*self.standard_attribute_models.get(job_name, []), value])
+            self.standard_attribute_models[job_name] = self._sorted_unique([*self.standard_attribute_models.get(job_name, []), value])
             self._refresh_standard_attribute_view()
             dialog.destroy()
 
@@ -928,6 +1319,10 @@ class ComparisonToolApp:
     def _ordered_unique(values: list[str]) -> list[str]:
         return [value for value in OrderedDict.fromkeys(v for v in values if v).keys()]
 
+    @staticmethod
+    def _sorted_unique(values: list[str]) -> list[str]:
+        return sorted(ComparisonToolApp._ordered_unique(values), key=str.lower)
+
     def _job_defaults(self, job_name: str) -> dict:
         return (((self.config_data.get("global") or {}).get("defaults") or {}).get(job_name) or {})
 
@@ -949,11 +1344,29 @@ class ComparisonToolApp:
     def _deep_merge_dicts(base: dict, override: dict) -> dict:
         merged = dict(base)
         for key, value in override.items():
+            if key == "comparison_jobs" and isinstance(value, list) and isinstance(merged.get(key), list):
+                merged[key] = ComparisonToolApp._merge_job_lists(merged[key], value)
+                continue
             if isinstance(value, dict) and isinstance(merged.get(key), dict):
                 merged[key] = ComparisonToolApp._deep_merge_dicts(merged[key], value)
             else:
                 merged[key] = value
         return merged
+
+    @staticmethod
+    def _merge_job_lists(base_jobs: list[dict], override_jobs: list[dict]) -> list[dict]:
+        merged = {item.get("name"): dict(item) for item in base_jobs if item.get("name")}
+        order = [item.get("name") for item in base_jobs if item.get("name")]
+        for item in override_jobs:
+            name = item.get("name")
+            if not name:
+                continue
+            if name in merged:
+                merged[name] = ComparisonToolApp._deep_merge_dicts(merged[name], item)
+            else:
+                merged[name] = dict(item)
+                order.append(name)
+        return [merged[name] for name in order]
 
     @staticmethod
     def _job_display_name(job_name: str) -> str:
@@ -1208,6 +1621,16 @@ class ComparisonToolApp:
             self.job_repeat_attribute_models[job_name] = []
             self.job_exclude_models[job_name] = []
             self.job_dump_classifications[job_name] = {}
+            self.job_scope_states[job_name] = {}
+            self.job_scope_inherited_states[job_name] = {}
+            self.job_scope_value_maps[job_name] = {}
+            self.job_active_scope_keys[job_name] = "standard"
+            if job_name in self.job_scope_vars:
+                self.job_scope_vars[job_name].set("標準")
+            if job_name in self.job_parent_scope_vars:
+                self.job_parent_scope_vars[job_name].set(False)
+            if job_name in self.job_scope_selectors:
+                self.job_scope_selectors[job_name]["values"] = ()
             self._refresh_mapping_view(job_name)
             if job_name in self.job_attribute_pool_views:
                 self._refresh_attribute_table(self.job_attribute_pool_views[job_name], [])
@@ -1220,6 +1643,9 @@ class ComparisonToolApp:
             widget.configure(state="disabled")
         for job_name in JOB_NAMES:
             self.standard_attribute_models[job_name] = []
+            self.standard_type_name_models[job_name] = ""
+        self.standard_attribute_active_job = "cabinet"
+        self.standard_type_name_var.set("")
         if self.standard_attribute_view is not None:
             self._refresh_attribute_table(self.standard_attribute_view, [])
 

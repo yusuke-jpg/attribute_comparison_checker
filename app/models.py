@@ -24,6 +24,24 @@ class GlobalConfig:
 
 
 @dataclass(slots=True)
+class StandardDefinition:
+    standard_type_name: str | None = None
+    single_attributes: list[str] = field(default_factory=list)
+    repeat_attributes: list[str] = field(default_factory=list)
+    exclude_attributes: list[str] = field(default_factory=list)
+    attribute_mappings: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class OverrideDefinition:
+    custom_single_attributes: list[str] = field(default_factory=list)
+    custom_repeat_attributes: list[str] = field(default_factory=list)
+    exclude_attributes: list[str] = field(default_factory=list)
+    attribute_mappings: list[dict[str, Any]] = field(default_factory=list)
+    use_as_parent: bool = False
+
+
+@dataclass(slots=True)
 class OutputConfig:
     base_dir: Path = Path("./output")
     display_mode: str = "diff_only"
@@ -34,10 +52,13 @@ class JobConfig:
     name: str
     type: str
     enabled: bool = True
+    object_type: str | None = None
     source: str | None = None
     target: str | None = None
     source_dir: str | None = None
     target_dir: str | None = None
+    single_attributes: list[str] = field(default_factory=list)
+    repeat_attributes: list[str] = field(default_factory=list)
     exclude_attributes: list[str] = field(default_factory=list)
     multi_value_attributes: list[str] = field(default_factory=list)
     attribute_mappings: list[dict[str, str]] = field(default_factory=list)
@@ -51,6 +72,9 @@ class AppConfig:
     output: OutputConfig
     comparison_jobs: list[JobConfig]
     root_dir: Path
+    standard_definitions: dict[str, StandardDefinition] = field(default_factory=dict)
+    type_overrides: dict[str, dict[str, OverrideDefinition]] = field(default_factory=dict)
+    job_overrides: dict[str, OverrideDefinition] = field(default_factory=dict)
     defaults_by_job_type: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 

@@ -346,12 +346,28 @@ def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_colum
 
 def _resolve_attributes(job: JobConfig, compare_pairs: dict[str, tuple[str, str]]):
     excluded = set(job.exclude_attributes)
-    return {name: pair for name, pair in compare_pairs.items() if name not in excluded and pair[0] not in excluded and pair[1] not in excluded}
+    included = _resolve_included_attributes(job)
+    return {
+        name: pair
+        for name, pair in compare_pairs.items()
+        if (not included or name in included or pair[0] in included or pair[1] in included)
+        and name not in excluded
+        and pair[0] not in excluded
+        and pair[1] not in excluded
+    }
 
 
 def _resolve_reference_attributes(job: JobConfig, compare_pairs: dict[str, tuple[str, str]]):
     excluded = set(job.exclude_attributes)
-    return {name: pair for name, pair in compare_pairs.items() if name in excluded or pair[0] in excluded or pair[1] in excluded}
+    included = _resolve_included_attributes(job)
+    return {
+        name: pair
+        for name, pair in compare_pairs.items()
+        if name in excluded
+        or pair[0] in excluded
+        or pair[1] in excluded
+        or (included and name not in included and pair[0] not in included and pair[1] not in included)
+    }
 
 
 def _resolve_candidate_column(mapping: dict[str, str], side: str, available_columns: set[str]) -> str | None:
@@ -429,4 +445,8 @@ def _is_multi_value(attribute: str, configured: set[str]) -> bool:
     if attribute in configured:
         return True
     return any(pattern.endswith("*") and attribute.startswith(pattern[:-1]) for pattern in configured)
+
+
+def _resolve_included_attributes(job: JobConfig) -> set[str]:
+    return set(job.single_attributes) | set(job.repeat_attributes)
 

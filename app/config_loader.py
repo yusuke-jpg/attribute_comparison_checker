@@ -10,7 +10,9 @@ from app.models import (
     IdCorrConfig,
     JobConfig,
     MultiValueNormalizeConfig,
+    OverrideDefinition,
     OutputConfig,
+    StandardDefinition,
 )
 
 
@@ -21,7 +23,14 @@ def load_config(config_path: str | Path) -> AppConfig:
     idcorr_data = data.get("idcorr", {})
     global_data = data.get("global", {})
     normalize_data = global_data.get("normalize", {}).get("multi_value", {})
-    defaults_by_job_type = _normalize_defaults(global_data.get("defaults", {}) or {})
+    standard_definitions = _load_standard_definitions(global_data)
+    type_overrides = _load_type_overrides(data.get("type_overrides", {}) or {})
+    job_overrides = _load_job_overrides(data.get("job_overrides", {}) or {})
+    defaults_by_job_type = _normalize_defaults(
+        global_data.get("defaults", {}) or {},
+        standard_definitions=standard_definitions,
+        job_overrides=job_overrides,
+    )
     output_data = data.get("output", {})
     jobs = [_build_job(job) for job in data.get("comparison_jobs", [])]
     return AppConfig(
@@ -42,6 +51,9 @@ def load_config(config_path: str | Path) -> AppConfig:
         ),
         comparison_jobs=jobs,
         root_dir=root_dir,
+        standard_definitions=standard_definitions,
+        type_overrides=type_overrides,
+        job_overrides=job_overrides,
         defaults_by_job_type=defaults_by_job_type,
     )
 
@@ -71,6 +83,9 @@ def _resolve_base_config_path(path: Path) -> Path:
 def _deep_merge_dicts(base: dict, override: dict) -> dict:
     merged = dict(base)
     for key, value in override.items():
+        if key == "comparison_jobs" and isinstance(value, list) and isinstance(merged.get(key), list):
+            merged[key] = _merge_job_lists(merged[key], value)
+            continue
         if isinstance(value, dict) and isinstance(merged.get(key), dict):
             merged[key] = _deep_merge_dicts(merged[key], value)
         else:
@@ -82,11 +97,14 @@ def _build_job(data: dict) -> JobConfig:
     known = {
         "name",
         "type",
+        "object_type",
         "enabled",
         "source",
         "target",
         "source_dir",
         "target_dir",
+        "single_attributes",
+        "repeat_attributes",
         "exclude_attributes",
         "multi_value_attributes",
         "attribute_mappings",
@@ -96,10 +114,13 @@ def _build_job(data: dict) -> JobConfig:
         name=data["name"],
         type=data["type"],
         enabled=bool(data.get("enabled", True)),
+        object_type=data.get("object_type"),
         source=data.get("source"),
         target=data.get("target"),
         source_dir=data.get("source_dir"),
         target_dir=data.get("target_dir"),
+        single_attributes=list(data.get("single_attributes", []) or []),
+        repeat_attributes=list(data.get("repeat_attributes", []) or []),
         exclude_attributes=list(data.get("exclude_attributes", []) or []),
         multi_value_attributes=_flatten_multi_value_attributes(data.get("multi_value_attributes", [])),
         attribute_mappings=list(data.get("attribute_mappings", []) or []),
@@ -107,12 +128,27 @@ def _build_job(data: dict) -> JobConfig:
     )
 
 
-def _normalize_defaults(defaults_by_job_type: dict[str, dict]) -> dict[str, dict]:
+def _normalize_defaults(
+    defaults_by_job_type: dict[str, dict],
+    *,
+    standard_definitions: dict[str, StandardDefinition],
+    job_overrides: dict[str, OverrideDefinition],
+) -> dict[str, dict]:
     normalized: dict[str, dict] = {}
     for job_type, defaults in defaults_by_job_type.items():
         item = dict(defaults or {})
         item["multi_value_attributes"] = _flatten_multi_value_attributes(item.get("multi_value_attributes", []))
         normalized[job_type] = item
+    for job_type, definition in standard_definitions.items():
+        item = normalized.setdefault(job_type, {})
+        item.setdefault("exclude_attributes", list(definition.exclude_attributes))
+        item.setdefault("multi_value_attributes", list(definition.repeat_attributes))
+        item.setdefault("attribute_mappings", [])
+    for job_name, override in job_overrides.items():
+        item = normalized.setdefault(job_name, {})
+        item["exclude_attributes"] = list(dict.fromkeys([*item.get("exclude_attributes", []), *override.exclude_attributes]))
+        item["multi_value_attributes"] = list(dict.fromkeys([*item.get("multi_value_attributes", []), *override.custom_repeat_attributes]))
+        item["attribute_mappings"] = _merge_mapping_lists(item.get("attribute_mappings", []), override.attribute_mappings)
     return normalized
 
 
@@ -123,4 +159,98 @@ def _flatten_multi_value_attributes(data) -> list[str]:
             *list(data.get("custom", []) or []),
         ]
     return list(data or [])
+
+
+def _load_standard_definitions(global_data: dict) -> dict[str, StandardDefinition]:
+    data = global_data.get("standard_definitions", {})
+    if not data:
+        data = _legacy_standard_definitions(global_data)
+    return {
+        job_type: StandardDefinition(
+            standard_type_name=(item or {}).get("standard_type_name"),
+            single_attributes=list((item or {}).get("single_attributes", []) or []),
+            repeat_attributes=list((item or {}).get("repeat_attributes", []) or []),
+            exclude_attributes=list((item or {}).get("exclude_attributes", []) or []),
+            attribute_mappings=list((item or {}).get("attribute_mappings", []) or []),
+        )
+        for job_type, item in data.items()
+    }
+
+
+def _legacy_standard_definitions(global_data: dict) -> dict[str, dict]:
+    standard_attributes = global_data.get("standard_attributes", {}) or {}
+    defaults = global_data.get("defaults", {}) or {}
+    definitions: dict[str, dict] = {}
+    for job_type, attributes in standard_attributes.items():
+        default_item = defaults.get(job_type, {}) or {}
+        definitions[job_type] = {
+            "single_attributes": [item for item in list(attributes or []) if item not in _flatten_multi_value_attributes(default_item.get("multi_value_attributes", []))],
+            "repeat_attributes": _flatten_multi_value_attributes(default_item.get("multi_value_attributes", [])),
+            "exclude_attributes": list(default_item.get("exclude_attributes", []) or []),
+            "attribute_mappings": list(default_item.get("attribute_mappings", []) or []),
+        }
+    return definitions
+
+
+def _load_type_overrides(data: dict[str, dict]) -> dict[str, dict[str, OverrideDefinition]]:
+    return {
+        job_type: {
+            object_type: _build_override_definition(item or {})
+            for object_type, item in (definitions or {}).items()
+        }
+        for job_type, definitions in data.items()
+    }
+
+
+def _load_job_overrides(data: dict[str, dict]) -> dict[str, OverrideDefinition]:
+    return {job_name: _build_override_definition(item or {}) for job_name, item in data.items()}
+
+
+def _build_override_definition(data: dict) -> OverrideDefinition:
+    return OverrideDefinition(
+        custom_single_attributes=list(data.get("custom_single_attributes", []) or []),
+        custom_repeat_attributes=list(data.get("custom_repeat_attributes", []) or []),
+        exclude_attributes=list(data.get("exclude_attributes", []) or []),
+        attribute_mappings=list(data.get("attribute_mappings", []) or []),
+        use_as_parent=bool(data.get("use_as_parent", False)),
+    )
+
+
+def _merge_job_lists(base_jobs: list[dict], override_jobs: list[dict]) -> list[dict]:
+    merged: dict[str, dict] = {}
+    order: list[str] = []
+    for item in base_jobs:
+        name = item.get("name")
+        if not name:
+            continue
+        merged[name] = dict(item)
+        order.append(name)
+    for item in override_jobs:
+        name = item.get("name")
+        if not name:
+            continue
+        if name in merged:
+            merged[name] = _deep_merge_dicts(merged[name], item)
+        else:
+            merged[name] = dict(item)
+            order.append(name)
+    return [merged[name] for name in order]
+
+
+def _merge_mapping_lists(base: list[dict], override: list[dict]) -> list[dict]:
+    merged = list(base or [])
+    for item in override or []:
+        source = item.get("source")
+        if source:
+            merged = [existing for existing in merged if existing.get("source") != source]
+        else:
+            name = item.get("name") or item.get("logical_name") or item.get("target")
+            if name:
+                merged = [
+                    existing
+                    for existing in merged
+                    if (existing.get("name") or existing.get("logical_name") or existing.get("target")) != name
+                ]
+        merged.append(item)
+    return merged
 

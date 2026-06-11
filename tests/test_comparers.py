@@ -14,6 +14,7 @@ from app.cli import (
     DEFAULT_FOLDER_LIKE_EXCLUDES,
     LOCAL_CONFIG_NAME,
     DEFAULT_MULTI_VALUE_ATTRIBUTES,
+    _resolve_job_definition,
     _multi_file_match_key,
     _merge_job_defaults,
     _run_job,
@@ -25,6 +26,7 @@ from app.build_gui import _bump_semver, _normalize_semver_text
 from app.gui import ComparisonToolApp
 from app.idcorr_loader import load_idcorr
 from app.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord, WarningRecord
+from app.models import AppConfig, GlobalConfig, OutputConfig, StandardDefinition, OverrideDefinition
 from app.normalizer import normalize_output_value
 from app.result_writer import write_job_outputs
 from app.result_writer import write_overall_outputs
@@ -33,6 +35,20 @@ from app.vd_structure_compare import run_vd_structure_compare
 
 
 class ComparerTests(unittest.TestCase):
+    @staticmethod
+    def _app_config_for_jobs(*jobs: JobConfig, standard_definitions=None, type_overrides=None, job_overrides=None) -> AppConfig:
+        return AppConfig(
+            idcorr=IdCorrConfig(file=Path("idcorr.csv")),
+            global_config=GlobalConfig(),
+            output=OutputConfig(),
+            comparison_jobs=list(jobs),
+            root_dir=Path("."),
+            standard_definitions=standard_definitions or {},
+            type_overrides=type_overrides or {},
+            job_overrides=job_overrides or {},
+            defaults_by_job_type={},
+        )
+
     def test_gui_header_reader_returns_csv_headers(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sample.csv"
@@ -96,6 +112,9 @@ class ComparerTests(unittest.TestCase):
         diff = ComparisonToolApp._diff_lines(["authors", "keywords", "custom_attr"], ["authors", "keywords"])
         self.assertEqual(["custom_attr"], diff)
 
+    def test_gui_sorted_unique_sorts_case_insensitively(self) -> None:
+        self.assertEqual(["alpha", "Beta", "zeta"], ComparisonToolApp._sorted_unique(["zeta", "Beta", "alpha"]))
+
     def test_gui_reads_multi_value_sections_from_structured_config(self) -> None:
         standard, custom = ComparisonToolApp._get_multi_value_sections(
             {"standard": ["authors", "r_version_label"], "custom": ["att_link_author", "att_safe_admin"]}
@@ -112,6 +131,329 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual(1, len(merged))
         self.assertEqual("att_legacy_object_id_2026", merged[0]["name"])
         self.assertEqual("r_object_id", merged[0]["source"])
+
+    def test_gui_deep_merge_dicts_merges_comparison_jobs_by_name(self) -> None:
+        merged = ComparisonToolApp._deep_merge_dicts(
+            {
+                "comparison_jobs": [
+                    {"name": "document", "type": "document", "source_dir": "./input/document"},
+                    {"name": "content", "type": "content", "source": "./default_source.csv", "target": "./default_target.csv"},
+                ]
+            },
+            {
+                "comparison_jobs": [
+                    {"name": "content", "enabled": False, "source": "./local_source.csv"},
+                    {"name": "document", "csv_file_condition": "SQL*_*.csv"},
+                ]
+            },
+        )
+        jobs_by_name = {job["name"]: job for job in merged["comparison_jobs"]}
+        self.assertEqual("./input/document", jobs_by_name["document"]["source_dir"])
+        self.assertEqual("SQL*_*.csv", jobs_by_name["document"]["csv_file_condition"])
+        self.assertEqual("./local_source.csv", jobs_by_name["content"]["source"])
+        self.assertEqual("./default_target.csv", jobs_by_name["content"]["target"])
+
+    def test_gui_save_scope_models_writes_new_config_sections(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.config_data = {"global": {}}
+        app.standard_attribute_active_job = "document"
+        app.standard_type_name_var = type("Var", (), {"get": lambda self: "dm_document"})()
+        app.standard_type_name_models = {"document": "dm_document", "snapshot": ""}
+        app.job_scope_inherited_states = {job_name: {} for job_name in ["document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_scope_states = {job_name: {} for job_name in ["document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_scope_states["document"] = {
+            "standard": {"single": ["object_name"], "repeat": ["authors"], "exclude": ["i_contents_id"], "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}], "pool": [], "dump_classifications": {}, "use_as_parent": False},
+            "dm_document": {"single": ["att_legacy_object_id"], "repeat": ["folder_name"], "exclude": ["acl_name"], "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target": "att_legacy_object_id"}], "pool": [], "dump_classifications": {}, "use_as_parent": True},
+        }
+        app.job_scope_states["snapshot"] = {
+            "standard": {"single": ["object_name"], "repeat": [], "exclude": ["r_object_id"], "mappings": [], "pool": [], "dump_classifications": {}, "use_as_parent": False},
+            "job_override": {"single": [], "repeat": ["authors"], "exclude": [], "mappings": [], "pool": [], "dump_classifications": {}, "use_as_parent": False},
+        }
+        app._save_scope_models()
+        self.assertEqual("dm_document", app.config_data["global"]["standard_definitions"]["document"]["standard_type_name"])
+        self.assertEqual(["object_name"], app.config_data["global"]["standard_definitions"]["document"]["single_attributes"])
+        self.assertEqual(["authors"], app.config_data["global"]["standard_definitions"]["document"]["repeat_attributes"])
+        self.assertEqual("att_legacy_object_id", app.config_data["type_overrides"]["document"]["dm_document"]["attribute_mappings"][0]["target"])
+        self.assertEqual("att_legacy_object_id", app.config_data["global"]["standard_definitions"]["document"]["attribute_mappings"][0]["target_candidates"][0])
+        self.assertEqual(["att_legacy_object_id"], app.config_data["type_overrides"]["document"]["dm_document"]["custom_single_attributes"])
+        self.assertEqual(["folder_name"], app.config_data["type_overrides"]["document"]["dm_document"]["custom_repeat_attributes"])
+        self.assertTrue(app.config_data["type_overrides"]["document"]["dm_document"]["use_as_parent"])
+        self.assertEqual(["authors"], app.config_data["job_overrides"]["snapshot"]["custom_repeat_attributes"])
+
+    def test_gui_load_scope_models_defaults_custom_excludes_and_mappings_from_standard(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.config_data = {
+            "global": {
+                "standard_definitions": {
+                    "document": {
+                        "single_attributes": ["object_name"],
+                        "repeat_attributes": ["authors"],
+                        "exclude_attributes": ["i_contents_id"],
+                        "attribute_mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}],
+                    }
+                }
+            },
+            "type_overrides": {
+                "document": {
+                    "dm_document": {
+                        "custom_single_attributes": ["att_custom"],
+                        "custom_repeat_attributes": ["folder_name"],
+                        "use_as_parent": True,
+                    }
+                }
+            },
+        }
+        app._load_scope_models()
+        custom_state = app.job_scope_states["document"]["dm_document"]
+        self.assertEqual(["att_custom"], custom_state["single"])
+        self.assertEqual(["folder_name"], custom_state["repeat"])
+        self.assertEqual(["i_contents_id"], custom_state["exclude"])
+        self.assertEqual("att_legacy_object_id", custom_state["mappings"][0]["target_candidates"][0])
+        self.assertTrue(custom_state["use_as_parent"])
+
+    def test_gui_build_custom_scope_state_from_standard_uses_standard_defaults(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_scope_states = {
+            "document": {
+                "standard": {
+                    "single": ["object_name"],
+                    "repeat": ["authors"],
+                    "exclude": ["i_contents_id"],
+                    "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}],
+                    "pool": [],
+                    "dump_classifications": {},
+                }
+            }
+        }
+        state = app._build_custom_scope_state_from_standard("document")
+        self.assertEqual([], state["single"])
+        self.assertEqual([], state["repeat"])
+        self.assertEqual(["i_contents_id"], state["exclude"])
+        self.assertEqual("att_legacy_object_id", state["mappings"][0]["target_candidates"][0])
+
+    def test_gui_scope_switch_saves_previous_scope_not_selected_scope(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_scope_states = {
+            "document": {
+                "standard": {
+                    "single": ["object_name", "title"],
+                    "repeat": ["authors", "keywords"],
+                    "exclude": [],
+                    "mappings": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                },
+                "dm_document": {
+                    "single": ["att_custom_single"],
+                    "repeat": ["att_custom_repeat"],
+                    "exclude": [],
+                    "mappings": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                },
+            }
+        }
+        app.job_scope_value_maps = {"document": {"標準": "standard", "dm_document": "dm_document"}}
+        app.job_scope_vars = {"document": type("Var", (), {"get": lambda self: "dm_document"})()}
+        app.job_active_scope_keys = {"document": "standard"}
+        app.job_single_attribute_models = {"document": []}
+        app.job_repeat_attribute_models = {"document": []}
+        app.job_exclude_models = {"document": []}
+        app.job_mapping_models = {"document": []}
+        app.job_attribute_pool_models = {"document": []}
+        app.job_dump_classifications = {"document": {}}
+        app.job_single_attribute_views = {"document": None}
+        app.job_repeat_attribute_views = {"document": None}
+        app.job_exclude_views = {"document": None}
+        app.job_attribute_pool_views = {"document": None}
+        app._refresh_attribute_table = lambda tree, values: None
+        app._refresh_mapping_view = lambda job_name: None
+        app.job_single_attribute_models["document"] = ["object_name", "title"]
+        app.job_repeat_attribute_models["document"] = ["authors", "keywords"]
+        app._on_scope_selected("document")
+        self.assertEqual(["object_name", "title"], app.job_scope_states["document"]["standard"]["single"])
+        self.assertEqual(["authors", "keywords"], app.job_scope_states["document"]["standard"]["repeat"])
+        self.assertEqual(["att_custom_single"], app.job_single_attribute_models["document"])
+        self.assertEqual(["att_custom_repeat"], app.job_repeat_attribute_models["document"])
+
+    def test_gui_scope_display_name_marks_parent_scope(self) -> None:
+        self.assertEqual("標準", ComparisonToolApp._scope_display_name("standard"))
+        self.assertEqual("dt_all_document [親]", ComparisonToolApp._scope_display_name("dt_all_document", True))
+
+    def test_gui_toggle_parent_scope_allows_only_one_document_parent(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_scope_states = {
+            "document": {
+                "standard": {"use_as_parent": False},
+                "dt_all_document": {"use_as_parent": True},
+                "dt_reg_document": {"use_as_parent": False},
+            }
+        }
+        app.job_active_scope_keys = {"document": "dt_reg_document"}
+        app.job_scope_value_maps = {"document": {"dt_reg_document": "dt_reg_document"}}
+        app.job_scope_vars = {"document": type("Var", (), {"get": lambda self: "dt_reg_document", "set": lambda self, value: None})()}
+        app.job_parent_scope_vars = {"document": type("BVar", (), {"get": lambda self: True, "set": lambda self, value: None})()}
+        app.job_parent_scope_checks = {"document": type("Chk", (), {"configure": lambda self, **kwargs: None})()}
+        app._configure_scope_selector = lambda job_name: None
+        app._refresh_parent_scope_control = lambda job_name: None
+        app._toggle_parent_scope("document")
+        self.assertFalse(app.job_scope_states["document"]["dt_all_document"]["use_as_parent"])
+        self.assertTrue(app.job_scope_states["document"]["dt_reg_document"]["use_as_parent"])
+
+    def test_gui_auto_assign_dump_attributes_skips_standard_attributes_for_custom_scope(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_active_scope_keys = {"document": "dt_reg_document"}
+        app.job_scope_states = {
+            "document": {
+                "standard": {
+                    "single": ["object_name"],
+                    "repeat": ["authors"],
+                    "exclude": [],
+                    "mappings": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                    "use_as_parent": False,
+                }
+            }
+        }
+        app.job_dump_classifications = {"document": {"object_name": "single", "authors": "repeat", "att_custom_single": "single", "att_custom_repeat": "repeat"}}
+        app.job_single_attribute_models = {"document": []}
+        app.job_repeat_attribute_models = {"document": []}
+        app.job_attribute_pool_models = {"document": ["object_name", "authors", "att_custom_single", "att_custom_repeat"]}
+        app.job_single_attribute_views = {"document": None}
+        app.job_repeat_attribute_views = {"document": None}
+        app.job_attribute_pool_views = {"document": None}
+        app._refresh_attribute_table = lambda tree, values: None
+        app._auto_assign_dump_attributes("document")
+        self.assertEqual(["att_custom_single"], app.job_single_attribute_models["document"])
+        self.assertEqual(["att_custom_repeat"], app.job_repeat_attribute_models["document"])
+
+    def test_gui_excluded_attributes_for_dump_pool_skips_standard_and_parent_scope_attributes(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_active_scope_keys = {"document": "dt_reg_document"}
+        app.job_scope_states = {
+            "document": {
+                "standard": {
+                    "single": ["object_name"],
+                    "repeat": ["authors"],
+                    "exclude": [],
+                    "mappings": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                    "use_as_parent": False,
+                },
+                "dt_all_document": {
+                    "single": ["att_parent_single"],
+                    "repeat": ["att_parent_repeat"],
+                    "exclude": [],
+                    "mappings": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                    "use_as_parent": True,
+                },
+                "dt_reg_document": {
+                    "single": [],
+                    "repeat": [],
+                    "exclude": [],
+                    "mappings": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                    "use_as_parent": False,
+                },
+            }
+        }
+        excluded = app._excluded_attributes_for_dump_pool("document")
+        self.assertEqual({"object_name", "authors", "att_parent_single", "att_parent_repeat"}, excluded)
+
+    def test_gui_copy_custom_type_attributes_copies_single_and_repeat_only(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_scope_states = {
+            "document": {
+                "dt_source": {
+                    "single": ["b_attr", "a_attr"],
+                    "repeat": ["d_attr", "c_attr"],
+                    "exclude": ["x"],
+                    "mappings": [{"name": "m1"}],
+                },
+                "dt_target": {
+                    "single": ["old_single"],
+                    "repeat": ["old_repeat"],
+                    "exclude": ["keep_exclude"],
+                    "mappings": [{"name": "keep_mapping"}],
+                },
+            }
+        }
+        copied = app._copy_custom_type_attributes("document", "dt_source", "dt_target")
+        self.assertTrue(copied)
+        self.assertEqual(["a_attr", "b_attr"], app.job_scope_states["document"]["dt_target"]["single"])
+        self.assertEqual(["c_attr", "d_attr"], app.job_scope_states["document"]["dt_target"]["repeat"])
+        self.assertEqual(["keep_exclude"], app.job_scope_states["document"]["dt_target"]["exclude"])
+        self.assertEqual([{"name": "keep_mapping"}], app.job_scope_states["document"]["dt_target"]["mappings"])
+
+    def test_cli_resolve_job_definition_uses_standard_mappings_and_override_effective_excludes(self) -> None:
+        job = JobConfig(name="document", type="document")
+        config = self._app_config_for_jobs(
+            job,
+            standard_definitions={
+                "document": StandardDefinition(
+                    single_attributes=["object_name"],
+                    repeat_attributes=["authors"],
+                    exclude_attributes=["i_contents_id"],
+                    attribute_mappings=[{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}],
+                )
+            },
+            type_overrides={
+                "document": {
+                    "dm_document": OverrideDefinition(
+                        custom_single_attributes=["att_custom"],
+                        exclude_attributes=["acl_name"],
+                        attribute_mappings=[{"name": "legacy_object_id", "source": "r_object_id", "target": "att_legacy_object_id_2026"}],
+                    )
+                }
+            },
+        )
+        resolved_standard = _resolve_job_definition(config, job, None)
+        self.assertEqual(["i_contents_id"], resolved_standard.exclude_attributes)
+        self.assertEqual("att_legacy_object_id", resolved_standard.attribute_mappings[0]["target_candidates"][0])
+        resolved_custom = _resolve_job_definition(config, job, "dm_document")
+        self.assertEqual(["object_name", "att_custom"], resolved_custom.single_attributes)
+        self.assertEqual(["acl_name"], resolved_custom.exclude_attributes)
+        self.assertEqual("att_legacy_object_id_2026", resolved_custom.attribute_mappings[0]["target"])
+
+    def test_cli_resolve_job_definition_uses_parent_override_when_flagged(self) -> None:
+        job = JobConfig(name="document", type="document")
+        config = self._app_config_for_jobs(
+            job,
+            standard_definitions={
+                "document": StandardDefinition(
+                    standard_type_name="dm_document",
+                    single_attributes=["object_name"],
+                    repeat_attributes=["authors"],
+                    exclude_attributes=["i_contents_id"],
+                    attribute_mappings=[{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}],
+                )
+            },
+            type_overrides={
+                "document": {
+                    "dt_all_document": OverrideDefinition(
+                        custom_single_attributes=["att_parent_single"],
+                        custom_repeat_attributes=["att_parent_repeat"],
+                        exclude_attributes=["acl_name"],
+                        attribute_mappings=[{"name": "legacy_object_id", "source": "r_object_id", "target": "att_legacy_object_id_2026"}],
+                        use_as_parent=True,
+                    ),
+                    "dt_reg_document": OverrideDefinition(custom_single_attributes=["att_child_single"]),
+                }
+            },
+        )
+        resolved_parent = _resolve_job_definition(config, job, "dt_all_document")
+        self.assertEqual(["object_name", "att_parent_single"], resolved_parent.single_attributes)
+        self.assertEqual(["acl_name"], resolved_parent.exclude_attributes)
+        self.assertEqual("att_legacy_object_id_2026", resolved_parent.attribute_mappings[0]["target"])
+        resolved_child = _resolve_job_definition(config, job, "dt_reg_document")
+        self.assertEqual(["object_name", "att_parent_single", "att_child_single"], resolved_child.single_attributes)
+        self.assertEqual(["acl_name"], resolved_child.exclude_attributes)
+        self.assertEqual("att_legacy_object_id_2026", resolved_child.attribute_mappings[0]["target"])
 
     def test_gui_split_common_base_for_file_paths(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
@@ -191,6 +533,33 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual("repeat", result["r_version_label"])
         self.assertNotIn("[1]", result)
 
+    def test_dump_load_restarts_single_and_repeat_lists_from_empty_pool_basis(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_active_scope_keys = {"document": "standard"}
+        app.job_scope_states = {"document": {"standard": {"single": [], "repeat": [], "exclude": [], "mappings": [], "pool": [], "dump_classifications": {}, "use_as_parent": False}}}
+        app.job_dump_classifications = {"document": {}}
+        app.job_single_attribute_models = {"document": ["old_single"]}
+        app.job_repeat_attribute_models = {"document": ["old_repeat"]}
+        app.job_attribute_pool_models = {"document": []}
+        app.job_single_attribute_views = {"document": None}
+        app.job_repeat_attribute_views = {"document": None}
+        app.job_attribute_pool_views = {"document": None}
+        app._refresh_attribute_table = lambda tree, values: None
+        classifications = app._parse_documentum_dump(
+            "USER ATTRIBUTES\n\n"
+            "  object_name                     : test\n"
+            "  authors                       []: <none>\n"
+            "  custom_a                        : x\n"
+        )
+        app.job_dump_classifications["document"] = classifications
+        app.job_single_attribute_models["document"] = []
+        app.job_repeat_attribute_models["document"] = []
+        excluded = app._excluded_attributes_for_dump_pool("document")
+        app.job_attribute_pool_models["document"] = app._sorted_unique([attr for attr in classifications if attr not in excluded])
+        self.assertEqual([], app.job_single_attribute_models["document"])
+        self.assertEqual([], app.job_repeat_attribute_models["document"])
+        self.assertEqual(["authors", "custom_a", "object_name"], app.job_attribute_pool_models["document"])
+
     def test_config_loader_flattens_structured_multi_value_attributes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             config_path = Path(tmp) / "config.yaml"
@@ -250,6 +619,98 @@ class ComparerTests(unittest.TestCase):
             config = load_config(base_path)
             self.assertTrue(str(config.output.base_dir).endswith("custom_output"))
             self.assertEqual("./input/content/local_source.csv", config.comparison_jobs[0].source)
+
+    def test_config_loader_reads_new_standard_and_override_structures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / "compare_config.yaml"
+            config_path.write_text(
+                "idcorr:\n"
+                "  file: ./input/idcorr.csv\n"
+                "global:\n"
+                "  standard_definitions:\n"
+                "    document:\n"
+                "      standard_type_name: dm_document\n"
+                "      single_attributes:\n"
+                "      - r_object_id\n"
+                "      - object_name\n"
+                "      repeat_attributes:\n"
+                "      - authors\n"
+                "      exclude_attributes:\n"
+                "      - i_contents_id\n"
+                "output:\n"
+                "  base_dir: ./output\n"
+                "comparison_jobs:\n"
+                "- name: document\n"
+                "  type: document\n"
+                "type_overrides:\n"
+                "  document:\n"
+                "    dm_document:\n"
+                "      custom_single_attributes:\n"
+                "      - att_legacy_object_id\n"
+                "      custom_repeat_attributes:\n"
+                "      - folder_name\n"
+                "      exclude_attributes:\n"
+                "      - acl_name\n"
+                "      attribute_mappings:\n"
+                "      - name: legacy_object_id\n"
+                "        source: r_object_id\n"
+                "        target: att_legacy_object_id\n"
+                "job_overrides:\n"
+                "  content:\n"
+                "    custom_repeat_attributes:\n"
+                "    - keywords\n",
+                encoding="utf-8",
+            )
+            config = load_config(config_path)
+            self.assertEqual(["r_object_id", "object_name"], config.standard_definitions["document"].single_attributes)
+            self.assertEqual(["authors"], config.standard_definitions["document"].repeat_attributes)
+            self.assertEqual(["i_contents_id"], config.standard_definitions["document"].exclude_attributes)
+            self.assertEqual(["att_legacy_object_id"], config.type_overrides["document"]["dm_document"].custom_single_attributes)
+            self.assertEqual(["folder_name"], config.type_overrides["document"]["dm_document"].custom_repeat_attributes)
+            self.assertEqual(["acl_name"], config.type_overrides["document"]["dm_document"].exclude_attributes)
+            self.assertEqual("att_legacy_object_id", config.type_overrides["document"]["dm_document"].attribute_mappings[0]["target"])
+            self.assertFalse(config.type_overrides["document"]["dm_document"].use_as_parent)
+            self.assertEqual(["keywords"], config.job_overrides["content"].custom_repeat_attributes)
+            self.assertEqual("dm_document", config.standard_definitions["document"].standard_type_name)
+
+    def test_config_loader_merges_local_jobs_by_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base_path = Path(tmp) / "compare_config.yaml"
+            local_path = Path(tmp) / "compare_config.local.yaml"
+            base_path.write_text(
+                "idcorr:\n"
+                "  file: ./input/idcorr.csv\n"
+                "output:\n"
+                "  base_dir: ./output\n"
+                "comparison_jobs:\n"
+                "- name: document\n"
+                "  type: document\n"
+                "  enabled: true\n"
+                "  source_dir: ./input/document\n"
+                "  target_dir: ./input/document\n"
+                "- name: content\n"
+                "  type: content\n"
+                "  source: ./input/content/default_source.csv\n"
+                "  target: ./input/content/default_target.csv\n",
+                encoding="utf-8",
+            )
+            local_path.write_text(
+                "comparison_jobs:\n"
+                "- name: content\n"
+                "  enabled: false\n"
+                "  source: ./input/content/local_source.csv\n"
+                "- name: document\n"
+                "  csv_file_condition: SQL*_*.csv\n",
+                encoding="utf-8",
+            )
+            config = load_config(base_path)
+            document_job = next(job for job in config.comparison_jobs if job.name == "document")
+            content_job = next(job for job in config.comparison_jobs if job.name == "content")
+            self.assertEqual("document", document_job.type)
+            self.assertEqual("SQL*_*.csv", document_job.options["csv_file_condition"])
+            self.assertEqual("./input/content/local_source.csv", content_job.source)
+            self.assertEqual("./input/content/default_target.csv", content_job.target)
+            self.assertFalse(content_job.enabled)
 
     def test_standard_compare_handles_multi_value_match(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -762,13 +1223,9 @@ class ComparerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             job = JobConfig(name="folder", type="folder", source_dir="./folder", target_dir="./folder")
-            artifacts = _run_job(
-                root,
-                job,
-                load_idcorr(IdCorrConfig(file=idcorr_path)),
-                MultiValueNormalizeConfig(),
-                {},
-            )
+            config = self._app_config_for_jobs(job)
+            config.root_dir = root
+            artifacts = _run_job(config, job, load_idcorr(IdCorrConfig(file=idcorr_path)), MultiValueNormalizeConfig())
             self.assertEqual(2, len(artifacts.results))
             self.assertTrue(all(item.result_type == "MATCH" for item in artifacts.results))
             self.assertEqual(0, len(artifacts.errors))
@@ -807,13 +1264,9 @@ class ComparerTests(unittest.TestCase):
                 target_dir="./document",
                 options={"csv_file_condition": "*.csv"},
             )
-            artifacts = _run_job(
-                root,
-                job,
-                load_idcorr(IdCorrConfig(file=idcorr_path)),
-                MultiValueNormalizeConfig(),
-                {},
-            )
+            config = self._app_config_for_jobs(job)
+            config.root_dir = root
+            artifacts = _run_job(config, job, load_idcorr(IdCorrConfig(file=idcorr_path)), MultiValueNormalizeConfig())
             self.assertEqual(2, len(artifacts.results))
             self.assertEqual({"SRC_DOC_09", "SRC_DOC_10"}, {item.source_id for item in artifacts.results})
             self.assertEqual({"TGT_DOC_09", "TGT_DOC_10"}, {item.target_id for item in artifacts.results})
@@ -847,16 +1300,48 @@ class ComparerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             job = JobConfig(name="cabinet", type="cabinet", source_dir="./cabinet", target_dir="./cabinet", options={"csv_file_condition": "*.csv"})
-            artifacts = _run_job(
-                root,
-                job,
-                load_idcorr(IdCorrConfig(file=idcorr_path)),
-                MultiValueNormalizeConfig(),
-                {},
-            )
+            config = self._app_config_for_jobs(job)
+            config.root_dir = root
+            artifacts = _run_job(config, job, load_idcorr(IdCorrConfig(file=idcorr_path)), MultiValueNormalizeConfig())
             self.assertEqual(2, len(artifacts.results))
             self.assertTrue(all(item.result_type == "MATCH" for item in artifacts.results))
             self.assertEqual(0, len(artifacts.errors))
+
+    def test_document_multi_file_job_applies_type_override_from_filename(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            document_dir = root / "document"
+            document_dir.mkdir()
+            idcorr_path.write_text("Revision,SRC_DOC_10,TGT_DOC_10\n", encoding="utf-8")
+            (document_dir / "SQL10_source_dm_document.csv").write_text(
+                "r_object_id,object_name,att_legacy_object_id_2026\n"
+                "SRC_DOC_10,Doc 10,SRC_DOC_10\n",
+                encoding="utf-8",
+            )
+            (document_dir / "SQL10_target_dm_document.csv").write_text(
+                "r_object_id,object_name,att_legacy_object_id_2026\n"
+                "TGT_DOC_10,Doc 10,SRC_DOC_10\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(name="document", type="document", source_dir="./document", target_dir="./document", options={"csv_file_condition": "*.csv"})
+            config = self._app_config_for_jobs(
+                job,
+                standard_definitions={"document": StandardDefinition(single_attributes=["object_name"], repeat_attributes=[], exclude_attributes=[])},
+                type_overrides={
+                    "document": {
+                        "dm_document": OverrideDefinition(
+                            custom_single_attributes=["att_legacy_object_id_2026"],
+                            attribute_mappings=[{"name": "legacy_object_id", "source": "r_object_id", "target": "att_legacy_object_id_2026"}],
+                        )
+                    }
+                },
+            )
+            config.root_dir = root
+            artifacts = _run_job(config, job, load_idcorr(IdCorrConfig(file=idcorr_path)), MultiValueNormalizeConfig())
+            self.assertEqual(1, len(artifacts.results))
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual("SRC_DOC_10", artifacts.results[0].target_values["legacy_object_id"])
 
 
 if __name__ == "__main__":
