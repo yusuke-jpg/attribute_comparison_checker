@@ -616,6 +616,56 @@ class ComparerTests(unittest.TestCase):
         child_state = app.job_scope_states["document"]["dt_reg_document"]
         self.assertEqual(["att_parent_target_only", "att_standard_target_only"], child_state["target_only"])
 
+    def test_gui_load_scope_into_views_merges_parent_target_only_for_custom_scope(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_scope_states = {
+            "document": {
+                "standard": {
+                    "single": [],
+                    "repeat": [],
+                    "exclude": [],
+                    "mappings": [],
+                    "target_only": ["att_standard_target_only"],
+                },
+                "dt_all_document": {
+                    "single": [],
+                    "repeat": [],
+                    "exclude": [],
+                    "mappings": [],
+                    "target_only": ["att_parent_target_only"],
+                    "use_as_parent": True,
+                },
+                "dt_reg_document": {
+                    "single": [],
+                    "repeat": [],
+                    "exclude": [],
+                    "mappings": [],
+                    "target_only": ["att_child_target_only"],
+                    "use_as_parent": False,
+                },
+            }
+        }
+        app.job_active_scope_keys = {}
+        app.job_single_attribute_models = {"document": []}
+        app.job_repeat_attribute_models = {"document": []}
+        app.job_exclude_models = {"document": []}
+        app.job_target_only_models = {"document": []}
+        app.job_mapping_models = {"document": []}
+        app.job_attribute_pool_models = {"document": []}
+        app.job_dump_classifications = {"document": {}}
+        app.job_single_attribute_views = {"document": None}
+        app.job_repeat_attribute_views = {"document": None}
+        app.job_exclude_views = {"document": None}
+        app.job_target_only_views = {"document": None}
+        app.job_attribute_pool_views = {"document": None}
+        app._refresh_attribute_table = lambda tree, values: None
+        app._refresh_mapping_view = lambda job_name: None
+        app._load_scope_into_views("document", "dt_reg_document")
+        self.assertEqual(
+            ["att_child_target_only", "att_parent_target_only", "att_standard_target_only"],
+            app.job_target_only_models["document"],
+        )
+
     def test_gui_scope_switch_saves_previous_scope_not_selected_scope(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.job_scope_states = {

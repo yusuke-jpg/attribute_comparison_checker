@@ -1191,6 +1191,11 @@ class ComparisonToolApp:
             values.extend(list((self.job_scope_states.get(job_name, {}).get(parent_scope_name, {}) or {}).get("target_only", []) or []))
         return self._sorted_unique(values)
 
+    def _effective_target_only_values(self, job_name: str, scope_name: str, state: dict[str, list | dict]) -> list[str]:
+        if scope_name == "standard":
+            return self._sorted_unique(list(state.get("target_only", [])))
+        return self._sorted_unique([*self._inherited_target_only_values(job_name, scope_name), *list(state.get("target_only", []))])
+
     def _configure_scope_selector(self, job_name: str) -> None:
         selector = self.job_scope_selectors.get(job_name)
         if selector is None:
@@ -1369,7 +1374,7 @@ class ComparisonToolApp:
         self.job_single_attribute_models[job_name] = self._sorted_unique(list(state["single"]))
         self.job_repeat_attribute_models[job_name] = self._sorted_unique(list(state["repeat"]))
         self.job_exclude_models[job_name] = self._sorted_unique(list(state["exclude"]))
-        self.job_target_only_models[job_name] = self._sorted_unique(list(state.get("target_only", [])))
+        self.job_target_only_models[job_name] = self._effective_target_only_values(job_name, scope_name, state)
         self.job_mapping_models[job_name] = [dict(item) for item in state["mappings"]]
         self.job_attribute_pool_models[job_name] = self._sorted_unique(list(state.get("pool", [])))
         self.job_dump_classifications[job_name] = dict(state.get("dump_classifications", {}))

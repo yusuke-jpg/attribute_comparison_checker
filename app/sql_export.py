@@ -247,13 +247,16 @@ def _resolved_custom_attributes(config: AppConfig, job_type: str, object_type: s
 
 def _resolved_document_sql_attributes(config: AppConfig, object_type: str, base_object_type: str, side: str) -> tuple[list[str], list[str]]:
     if object_type == base_object_type:
-        return _filter_target_only_attributes(config, "document", object_type, *_resolved_custom_attributes(config, "document", object_type), side)
-    if base_object_type == _parent_override_name(config, "document"):
-        return _filter_target_only_attributes(config, "document", object_type, *_resolved_custom_attributes(config, "document", object_type), side)
-    current = config.type_overrides.get("document", {}).get(object_type)
-    if current is None:
-        return [], []
-    return _filter_target_only_attributes(config, "document", object_type, list(current.custom_single_attributes), list(current.custom_repeat_attributes), side)
+        single_attrs, repeat_attrs = _resolved_custom_attributes(config, "document", object_type)
+    elif base_object_type == _parent_override_name(config, "document"):
+        single_attrs, repeat_attrs = _resolved_custom_attributes(config, "document", object_type)
+    else:
+        current = config.type_overrides.get("document", {}).get(object_type)
+        if current is None:
+            single_attrs, repeat_attrs = [], []
+        else:
+            single_attrs, repeat_attrs = list(current.custom_single_attributes), list(current.custom_repeat_attributes)
+    return _filter_target_only_attributes(config, "document", object_type, single_attrs, repeat_attrs, side)
 
 
 def _replace_document_type_identity(sql_text: str, base_object_type: str, object_type: str, dialect: str) -> str:
@@ -355,18 +358,17 @@ def _resolved_folder_like_attributes(config: AppConfig, job_type: str, object_ty
         parent_single = list(overrides[parent_name].custom_single_attributes)
         parent_repeat = list(overrides[parent_name].custom_repeat_attributes)
     if object_type == (standard.standard_type_name if standard else None):
-        return _filter_target_only_attributes(config, job_type, object_type, standard_single, standard_repeat, side)
-    current = overrides.get(object_type)
-    if current is None:
-        return _filter_target_only_attributes(config, job_type, object_type, standard_single, standard_repeat, side)
-    return _filter_target_only_attributes(
-        config,
-        job_type,
-        object_type,
-        list(dict.fromkeys([*standard_single, *parent_single, *current.custom_single_attributes])),
-        list(dict.fromkeys([*standard_repeat, *parent_repeat, *current.custom_repeat_attributes])),
-        side,
-    )
+        single_attrs, repeat_attrs = standard_single, standard_repeat
+    else:
+        current = overrides.get(object_type)
+        if current is None:
+            single_attrs, repeat_attrs = standard_single, standard_repeat
+        else:
+            single_attrs, repeat_attrs = (
+                list(dict.fromkeys([*standard_single, *parent_single, *current.custom_single_attributes])),
+                list(dict.fromkeys([*standard_repeat, *parent_repeat, *current.custom_repeat_attributes])),
+            )
+    return _filter_target_only_attributes(config, job_type, object_type, single_attrs, repeat_attrs, side)
 
 
 def _filter_target_only_attributes(
