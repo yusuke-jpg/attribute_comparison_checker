@@ -64,6 +64,9 @@ def _iter_sql_outputs(
 ):
     folder_custom_types = sorted(config.type_overrides.get("folder", {}).keys())
     cabinet_custom_types = sorted(config.type_overrides.get("cabinet", {}).keys())
+    parent_document_type = _parent_override_name(config, "document")
+    document_template_map = _document_template_map(grouped_templates)
+    emitted_document_custom_types: set[str] = set()
     for relative_path, dialect_templates in grouped_templates.items():
         source_template = dialect_templates[source_db]
         target_template = dialect_templates[target_db]
@@ -74,8 +77,8 @@ def _iter_sql_outputs(
             for object_type in cabinet_custom_types:
                 yield (
                     relative_path.with_name(relative_path.name.replace("dm_cabinet", object_type)),
-                    _replace_object_type_equals_condition(source_text, object_type, source_db),
-                    _replace_object_type_equals_condition(target_text, object_type, target_db),
+                    _augment_folder_like_sql(config, "cabinet", object_type, _replace_object_type_equals_condition(source_text, object_type, source_db), source_db, "source"),
+                    _augment_folder_like_sql(config, "cabinet", object_type, _replace_object_type_equals_condition(target_text, object_type, target_db), target_db, "target"),
                 )
             continue
 
@@ -83,12 +86,53 @@ def _iter_sql_outputs(
             for object_type in folder_custom_types:
                 yield (
                     relative_path.with_name(relative_path.name.replace("dm_folder", object_type)),
-                    _replace_folder_object_type_condition(source_text, object_type, source_db),
-                    _replace_folder_object_type_condition(target_text, object_type, target_db),
+                    _augment_folder_like_sql(config, "folder", object_type, _replace_folder_object_type_condition(source_text, object_type, source_db), source_db, "source"),
+                    _augment_folder_like_sql(config, "folder", object_type, _replace_folder_object_type_condition(target_text, object_type, target_db), target_db, "target"),
                 )
             continue
 
+        document_object_type = _object_type_from_template_name(relative_path.name)
+        if relative_path.parent.as_posix() == "document" and document_object_type and document_object_type != "dm_document":
+            emitted_document_custom_types.add(document_object_type)
+            yield (
+                relative_path,
+                _render_document_sql(config, document_object_type, source_text, source_db, document_object_type, "source"),
+                _render_document_sql(config, document_object_type, target_text, target_db, document_object_type, "target"),
+            )
+            continue
+
+        if relative_path.as_posix() == "cabinet/SQL02_{side}_dm_cabinet.sql":
+            yield (
+                relative_path,
+                _augment_folder_like_sql(config, "cabinet", "dm_cabinet", source_text, source_db, "source"),
+                _augment_folder_like_sql(config, "cabinet", "dm_cabinet", target_text, target_db, "target"),
+            )
+            continue
+
+        if relative_path.as_posix() == "folder/SQL05_{side}_dm_folder.sql":
+            yield (
+                relative_path,
+                _augment_folder_like_sql(config, "folder", "dm_folder", source_text, source_db, "source"),
+                _augment_folder_like_sql(config, "folder", "dm_folder", target_text, target_db, "target"),
+            )
+            continue
+
         yield relative_path, source_text, target_text
+
+    for object_type in sorted(config.type_overrides.get("document", {}).keys()):
+        if object_type in emitted_document_custom_types:
+            continue
+        template_key = parent_document_type if parent_document_type in document_template_map else next(iter(document_template_map), None)
+        if not template_key:
+            continue
+        source_template, target_template = document_template_map[template_key]
+        source_text = source_template.read_text(encoding="utf-8")
+        target_text = target_template.read_text(encoding="utf-8")
+        yield (
+            Path("document") / f"SQL09_{{side}}_{object_type}.sql",
+            _render_document_sql(config, object_type, source_text, source_db, template_key, "source"),
+            _render_document_sql(config, object_type, target_text, target_db, template_key, "target"),
+        )
 
 
 def _group_templates(template_dir: Path, enabled_jobs: set[str]) -> dict[Path, dict[str, Path]]:
@@ -144,3 +188,257 @@ def _replace_object_type_equals_condition(sql_text: str, object_type: str, diale
         sql_text,
         count=1,
     )
+
+
+def _parent_override_name(config: AppConfig, job_type: str) -> str | None:
+    for object_type, override in config.type_overrides.get(job_type, {}).items():
+        if override.use_as_parent:
+            return object_type
+    return None
+
+
+def _document_template_map(grouped_templates: dict[Path, dict[str, Path]]) -> dict[str, tuple[Path, Path]]:
+    result: dict[str, tuple[Path, Path]] = {}
+    for relative_path, dialects in grouped_templates.items():
+        if relative_path.parent.as_posix() != "document":
+            continue
+        object_type = _object_type_from_template_name(relative_path.name)
+        if not object_type or {"oracle", "sqlserver"} - set(dialects):
+            continue
+        result[object_type] = (dialects["oracle"], dialects["sqlserver"])
+    return result
+
+
+def _object_type_from_template_name(name: str) -> str | None:
+    stem = Path(name).stem
+    lowered = stem.lower()
+    for marker in ("_source_", "_target_", "_{side}_"):
+        if marker in lowered:
+            return stem[lowered.index(marker) + len(marker):] or None
+    return None
+
+
+def _render_document_sql(config: AppConfig, object_type: str, sql_text: str, dialect: str, base_object_type: str, side: str) -> str:
+    single_attrs, repeat_attrs = _resolved_document_sql_attributes(config, object_type, base_object_type, side)
+    rendered = _replace_document_type_identity(sql_text, base_object_type, object_type, dialect)
+    rendered = _replace_document_custom_single_section(rendered, single_attrs, dialect)
+    rendered = _replace_document_custom_repeat_section(rendered, repeat_attrs, dialect)
+    return rendered
+
+
+def _resolved_custom_attributes(config: AppConfig, job_type: str, object_type: str) -> tuple[list[str], list[str]]:
+    overrides = config.type_overrides.get(job_type, {})
+    parent_name = _parent_override_name(config, job_type)
+    parent_single: list[str] = []
+    parent_repeat: list[str] = []
+    if parent_name and parent_name in overrides:
+        parent_single = list(overrides[parent_name].custom_single_attributes)
+        parent_repeat = list(overrides[parent_name].custom_repeat_attributes)
+    if object_type == parent_name:
+        return parent_single, parent_repeat
+    current = overrides.get(object_type)
+    if current is None:
+        return [], []
+    return (
+        list(dict.fromkeys([*parent_single, *current.custom_single_attributes])),
+        list(dict.fromkeys([*parent_repeat, *current.custom_repeat_attributes])),
+    )
+
+
+def _resolved_document_sql_attributes(config: AppConfig, object_type: str, base_object_type: str, side: str) -> tuple[list[str], list[str]]:
+    if object_type == base_object_type:
+        return _filter_target_only_attributes(config, "document", object_type, *_resolved_custom_attributes(config, "document", object_type), side)
+    if base_object_type == _parent_override_name(config, "document"):
+        return _filter_target_only_attributes(config, "document", object_type, *_resolved_custom_attributes(config, "document", object_type), side)
+    current = config.type_overrides.get("document", {}).get(object_type)
+    if current is None:
+        return [], []
+    return _filter_target_only_attributes(config, "document", object_type, list(current.custom_single_attributes), list(current.custom_repeat_attributes), side)
+
+
+def _replace_document_type_identity(sql_text: str, base_object_type: str, object_type: str, dialect: str) -> str:
+    literal = f"'{object_type}'" if dialect == "oracle" else f"N'{object_type}'"
+    rendered = sql_text.replace(f"FROM {base_object_type}_sp d", f"FROM {object_type}_sp d")
+    rendered = rendered.replace(f"FROM {base_object_type}_rp rp", f"FROM {object_type}_rp rp")
+    rendered = re.sub(r"d\.r_object_type\s*=\s*N?'[^']+'", f"d.r_object_type = {literal}", rendered, count=1)
+    return rendered
+
+
+def _replace_document_custom_single_section(sql_text: str, single_attrs: list[str], dialect: str) -> str:
+    block = "\n".join(f"    {expr}" for expr in _build_single_attribute_expressions(single_attrs, dialect))
+    replacement = "    /* ===== カスタム属性 ===== */"
+    if block:
+        replacement += "\n" + block
+    return re.sub(r"    /\* ===== カスタム属性 ===== \*/.*?\nFROM ", replacement + "\n\nFROM ", sql_text, count=1, flags=re.DOTALL)
+
+
+def _replace_document_custom_repeat_section(sql_text: str, repeat_attrs: list[str], dialect: str) -> str:
+    block = "\n".join(f"        {expr}" for expr in _build_repeat_attribute_expressions(repeat_attrs, dialect))
+    replacement = "        /* ===== カスタム繰り返し属性 ===== */"
+    if block:
+        replacement += "\n" + block
+    return re.sub(r"        /\* ===== カスタム繰り返し属性 ===== \*/.*?\n    FROM ", replacement + "\n\n    FROM ", sql_text, count=1, flags=re.DOTALL)
+
+
+def _build_single_attribute_expressions(attributes: list[str], dialect: str) -> list[str]:
+    expressions: list[str] = []
+    for attr in attributes:
+        if _is_date_like_attribute(attr):
+            if dialect == "oracle":
+                expressions.append(f"TO_CHAR(d.{attr}, 'YYYY-MM-DD HH24:MI:SS') AS {attr},")
+            else:
+                expressions.append(f"CONVERT(nvarchar(19), d.{attr}, 120) AS {attr},")
+        else:
+            expressions.append(f"d.{attr},")
+    if expressions:
+        expressions[-1] = expressions[-1].removesuffix(",")
+    return expressions
+
+
+def _build_repeat_attribute_expressions(attributes: list[str], dialect: str, *, sqlserver_order_by_folder_id: bool = False) -> list[str]:
+    expressions: list[str] = []
+    for attr in attributes:
+        order_by = f"rp.{attr}"
+        value_expr = f"rp.{attr}"
+        if attr == "object_name":
+            value_expr = "f.object_name"
+            order_by = "rp.i_folder_id"
+        elif dialect == "sqlserver" and sqlserver_order_by_folder_id:
+            order_by = "rp.i_folder_id"
+        if dialect == "oracle":
+            expressions.append(
+                "LISTAGG(NULLIF(TRIM(TO_CHAR("
+                f"{value_expr}"
+                ")), ''), '|')\n"
+                f"            WITHIN GROUP (ORDER BY {order_by}) AS {attr},"
+            )
+        else:
+            convert_expr = f"CONVERT(nvarchar(max), {value_expr})"
+            if _is_date_like_attribute(attr):
+                convert_expr = f"CONVERT(nvarchar(19), {value_expr}, 120)"
+            expressions.append(
+                "STRING_AGG(NULLIF(LTRIM(RTRIM("
+                f"{convert_expr}"
+                ")), N''), N'|')\n"
+                f"            WITHIN GROUP (ORDER BY {order_by}) AS {attr},"
+            )
+    if expressions:
+        expressions[-1] = expressions[-1].removesuffix(",")
+    return expressions
+
+
+def _is_date_like_attribute(attr: str) -> bool:
+    lowered = attr.lower()
+    return lowered.endswith("_date") or "_date_" in lowered
+
+
+def _augment_folder_like_sql(config: AppConfig, job_type: str, object_type: str, sql_text: str, dialect: str, side: str) -> str:
+    single_attrs, repeat_attrs = _resolved_folder_like_attributes(config, job_type, object_type, side)
+    existing_single = _existing_top_level_attributes(sql_text)
+    existing_repeat = _existing_repeat_attributes(sql_text)
+    missing_single = [attr for attr in single_attrs if attr not in existing_single]
+    missing_repeat = [attr for attr in repeat_attrs if attr not in existing_repeat]
+    rendered = _insert_single_attributes(sql_text, missing_single, dialect)
+    rendered = _insert_repeat_attributes(rendered, missing_repeat, dialect, sqlserver_order_by_folder_id=True)
+    return rendered
+
+
+def _resolved_folder_like_attributes(config: AppConfig, job_type: str, object_type: str, side: str) -> tuple[list[str], list[str]]:
+    standard = config.standard_definitions.get(job_type)
+    standard_single = list((standard.single_attributes if standard else []))
+    standard_repeat = list((standard.repeat_attributes if standard else []))
+    overrides = config.type_overrides.get(job_type, {})
+    parent_name = _parent_override_name(config, job_type)
+    parent_single: list[str] = []
+    parent_repeat: list[str] = []
+    if parent_name and parent_name in overrides:
+        parent_single = list(overrides[parent_name].custom_single_attributes)
+        parent_repeat = list(overrides[parent_name].custom_repeat_attributes)
+    if object_type == (standard.standard_type_name if standard else None):
+        return _filter_target_only_attributes(config, job_type, object_type, standard_single, standard_repeat, side)
+    current = overrides.get(object_type)
+    if current is None:
+        return _filter_target_only_attributes(config, job_type, object_type, standard_single, standard_repeat, side)
+    return _filter_target_only_attributes(
+        config,
+        job_type,
+        object_type,
+        list(dict.fromkeys([*standard_single, *parent_single, *current.custom_single_attributes])),
+        list(dict.fromkeys([*standard_repeat, *parent_repeat, *current.custom_repeat_attributes])),
+        side,
+    )
+
+
+def _filter_target_only_attributes(
+    config: AppConfig,
+    job_type: str,
+    object_type: str,
+    single_attrs: list[str],
+    repeat_attrs: list[str],
+    side: str,
+) -> tuple[list[str], list[str]]:
+    if side == "target":
+        return single_attrs, repeat_attrs
+    target_only = set(_resolved_target_only_attributes(config, job_type, object_type))
+    return [attr for attr in single_attrs if attr not in target_only], [attr for attr in repeat_attrs if attr not in target_only]
+
+
+def _resolved_target_only_attributes(config: AppConfig, job_type: str, object_type: str) -> list[str]:
+    standard = config.standard_definitions.get(job_type)
+    standard_target_only = list((standard.target_only_attributes if standard else []))
+    overrides = config.type_overrides.get(job_type, {})
+    if job_type not in {"document", "folder", "cabinet"}:
+        override = config.job_overrides.get(job_type)
+        return list(dict.fromkeys([*standard_target_only, *((override.target_only_attributes if override else []))]))
+    if object_type == (standard.standard_type_name if standard else None):
+        return standard_target_only
+    parent_name = _parent_override_name(config, job_type)
+    parent_target_only: list[str] = []
+    if parent_name and parent_name in overrides:
+        parent_target_only = list(overrides[parent_name].target_only_attributes)
+    current = overrides.get(object_type)
+    if current is None:
+        return standard_target_only
+    if object_type == parent_name:
+        return list(dict.fromkeys([*standard_target_only, *parent_target_only]))
+    return list(dict.fromkeys([*standard_target_only, *parent_target_only, *current.target_only_attributes]))
+
+
+def _existing_top_level_attributes(sql_text: str) -> set[str]:
+    match = re.search(r"SELECT(.*?)\nFROM ", sql_text, flags=re.DOTALL)
+    if not match:
+        return set()
+    block = match.group(1)
+    attrs = set(re.findall(r"\bd\.(\w+)\b", block))
+    attrs.update(re.findall(r"\brp_agg\.(\w+)\b", block))
+    attrs.update(re.findall(r"AS (\w+)", block))
+    return attrs
+
+
+def _existing_repeat_attributes(sql_text: str) -> set[str]:
+    match = re.search(r"SELECT\s+.*?\n\s*FROM .*?_rp rp", sql_text, flags=re.DOTALL)
+    if not match:
+        return set()
+    block = match.group(0)
+    attrs = set(re.findall(r"AS (\w+)", block))
+    attrs.update(re.findall(r"\brp\.(\w+)\b", block))
+    return attrs
+
+
+def _insert_single_attributes(sql_text: str, attributes: list[str], dialect: str) -> str:
+    expressions = _build_single_attribute_expressions(attributes, dialect)
+    if not expressions:
+        return sql_text
+    block = "\n".join(f"    {expr}" for expr in expressions) + "\n\n"
+    return re.sub(r"\nFROM ", "\n" + block + "FROM ", sql_text, count=1)
+
+
+def _insert_repeat_attributes(sql_text: str, attributes: list[str], dialect: str, *, sqlserver_order_by_folder_id: bool) -> str:
+    expressions = _build_repeat_attribute_expressions(attributes, dialect, sqlserver_order_by_folder_id=sqlserver_order_by_folder_id)
+    if not expressions:
+        return sql_text
+    block = "\n".join(f"        {expr}" for expr in expressions) + "\n\n"
+    match = re.search(r"\n\s*FROM .*?_rp rp", sql_text)
+    if not match:
+        return sql_text
+    return sql_text[:match.start()] + "\n" + block + sql_text[match.start():]

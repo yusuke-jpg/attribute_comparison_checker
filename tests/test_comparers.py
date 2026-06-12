@@ -229,6 +229,240 @@ class ComparerTests(unittest.TestCase):
             self.assertIn("d.r_object_type = 'ct_main_cabinet'", (output_dir / "source" / "cabinet" / "SQL02_source_ct_main_cabinet.sql").read_text(encoding="utf-8"))
             self.assertIn("d.r_object_type = N'ct_reg_cabinet'", (output_dir / "target" / "cabinet" / "SQL02_target_ct_reg_cabinet.sql").read_text(encoding="utf-8"))
 
+    def test_export_sql_files_rebuilds_document_custom_columns_from_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            template_dir = root / "sql"
+            (template_dir / "document").mkdir(parents=True)
+            source_template = (
+                "SELECT\n"
+                "    d.r_object_id,\n"
+                "    /* ===== カスタム属性 ===== */\n"
+                "    d.old_attr\n"
+                "FROM dt_all_document_sp d\n"
+                "LEFT JOIN (\n"
+                "    SELECT\n"
+                "        rp.r_object_id,\n"
+                "        /* ===== カスタム繰り返し属性 ===== */\n"
+                "        LISTAGG(NULLIF(TRIM(TO_CHAR(rp.old_repeat)), ''), '|')\n"
+                "            WITHIN GROUP (ORDER BY rp.old_repeat) AS old_repeat\n"
+                "    FROM dt_all_document_rp rp\n"
+                "    GROUP BY rp.r_object_id\n"
+                ") rp_agg\n"
+                "  ON rp_agg.r_object_id = d.r_object_id\n"
+                "WHERE d.r_object_type = 'dt_all_document'\n"
+            )
+            target_template = (
+                "SELECT\n"
+                "    d.r_object_id,\n"
+                "    /* ===== カスタム属性 ===== */\n"
+                "    d.old_attr\n"
+                "FROM dt_all_document_sp d\n"
+                "LEFT JOIN (\n"
+                "    SELECT\n"
+                "        rp.r_object_id,\n"
+                "        /* ===== カスタム繰り返し属性 ===== */\n"
+                "        STRING_AGG(NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(max), rp.old_repeat))), N''), N'|')\n"
+                "            WITHIN GROUP (ORDER BY rp.i_folder_id) AS old_repeat\n"
+                "    FROM dt_all_document_rp rp\n"
+                "    GROUP BY rp.r_object_id\n"
+                ") rp_agg\n"
+                "  ON rp_agg.r_object_id = d.r_object_id\n"
+                "WHERE d.r_object_type = N'dt_all_document'\n"
+            )
+            (template_dir / "document" / "SQL09_source_dt_all_document.sql").write_text(source_template, encoding="utf-8")
+            (template_dir / "document" / "SQL09_target_dt_all_document.sql").write_text(target_template, encoding="utf-8")
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="document", type="document", enabled=True)],
+                root_dir=root,
+                type_overrides={
+                    "document": {
+                        "dt_all_document": OverrideDefinition(
+                            custom_single_attributes=["att_parent_date"],
+                            custom_repeat_attributes=["att_link_author"],
+                            use_as_parent=True,
+                        ),
+                        "dt_new_document": OverrideDefinition(
+                            custom_single_attributes=["att_new_flag"],
+                            custom_repeat_attributes=["att_new_repeat"],
+                        ),
+                    }
+                },
+            )
+            export_sql_files(config)
+            source_sql = (output_dir / "source" / "document" / "SQL09_source_dt_new_document.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "document" / "SQL09_target_dt_new_document.sql").read_text(encoding="utf-8")
+            self.assertIn("TO_CHAR(d.att_parent_date, 'YYYY-MM-DD HH24:MI:SS') AS att_parent_date", source_sql)
+            self.assertIn("d.att_new_flag", source_sql)
+            self.assertIn("LISTAGG(NULLIF(TRIM(TO_CHAR(rp.att_link_author)), ''), '|')", source_sql)
+            self.assertIn("LISTAGG(NULLIF(TRIM(TO_CHAR(rp.att_new_repeat)), ''), '|')", source_sql)
+            self.assertIn("FROM dt_new_document_sp d", source_sql)
+            self.assertIn("FROM dt_new_document_rp rp", source_sql)
+            self.assertIn("d.r_object_type = 'dt_new_document'", source_sql)
+            self.assertIn("CONVERT(nvarchar(19), d.att_parent_date, 120) AS att_parent_date", target_sql)
+            self.assertIn("d.r_object_type = N'dt_new_document'", target_sql)
+
+    def test_export_sql_files_excludes_document_target_only_attributes_from_source_sql(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            template_dir = root / "sql"
+            (template_dir / "document").mkdir(parents=True)
+            source_template = (
+                "SELECT\n"
+                "    d.r_object_id,\n"
+                "    /* ===== カスタム属性 ===== */\n"
+                "FROM dt_all_document_sp d\n"
+                "LEFT JOIN (\n"
+                "    SELECT\n"
+                "        rp.r_object_id,\n"
+                "        /* ===== カスタム繰り返し属性 ===== */\n"
+                "    FROM dt_all_document_rp rp\n"
+                "    GROUP BY rp.r_object_id\n"
+                ") rp_agg\n"
+                "  ON rp_agg.r_object_id = d.r_object_id\n"
+                "WHERE d.r_object_type = 'dt_all_document'\n"
+            )
+            target_template = source_template.replace("'dt_all_document'", "N'dt_all_document'")
+            (template_dir / "document" / "SQL09_source_dt_all_document.sql").write_text(source_template, encoding="utf-8")
+            (template_dir / "document" / "SQL09_target_dt_all_document.sql").write_text(target_template, encoding="utf-8")
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="document", type="document", enabled=True)],
+                root_dir=root,
+                type_overrides={
+                    "document": {
+                        "dt_all_document": OverrideDefinition(use_as_parent=True),
+                        "dt_new_document": OverrideDefinition(
+                            custom_single_attributes=["att_both", "att_target_only_single"],
+                            custom_repeat_attributes=["att_repeat_both", "att_target_only_repeat"],
+                            target_only_attributes=["att_target_only_single", "att_target_only_repeat"],
+                        ),
+                    }
+                },
+            )
+            export_sql_files(config)
+            source_sql = (output_dir / "source" / "document" / "SQL09_source_dt_new_document.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "document" / "SQL09_target_dt_new_document.sql").read_text(encoding="utf-8")
+            self.assertIn("d.att_both", source_sql)
+            self.assertNotIn("d.att_target_only_single", source_sql)
+            self.assertIn("rp.att_repeat_both", source_sql)
+            self.assertNotIn("rp.att_target_only_repeat", source_sql)
+            self.assertIn("d.att_target_only_single", target_sql)
+            self.assertIn("rp.att_target_only_repeat", target_sql)
+
+    def test_export_sql_files_augments_folder_columns_from_config(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            template_dir = root / "sql"
+            (template_dir / "folder").mkdir(parents=True)
+            source_template = (
+                "SELECT\n"
+                "    d.r_object_id,\n"
+                "    rp_agg.authors\n"
+                "FROM ft_folder_sp d\n"
+                "LEFT JOIN (\n"
+                "    SELECT\n"
+                "        rp.r_object_id,\n"
+                "        LISTAGG(NULLIF(TRIM(TO_CHAR(rp.authors)), ''), '|')\n"
+                "            WITHIN GROUP (ORDER BY rp.authors) AS authors\n"
+                "    FROM ft_folder_rp rp\n"
+                "    GROUP BY rp.r_object_id\n"
+                ") rp_agg\n"
+                "  ON rp_agg.r_object_id = d.r_object_id\n"
+                "WHERE d.r_object_type = 'ft_folder'\n"
+            )
+            target_template = (
+                "SELECT\n"
+                "    d.r_object_id,\n"
+                "    rp_agg.authors\n"
+                "FROM ft_folder_sp d\n"
+                "LEFT JOIN (\n"
+                "    SELECT\n"
+                "        rp.r_object_id,\n"
+                "        STRING_AGG(NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(max), rp.authors))), N''), N'|')\n"
+                "            WITHIN GROUP (ORDER BY rp.i_folder_id) AS authors\n"
+                "    FROM ft_folder_rp rp\n"
+                "    GROUP BY rp.r_object_id\n"
+                ") rp_agg\n"
+                "  ON rp_agg.r_object_id = d.r_object_id\n"
+                "WHERE d.r_object_type = N'ft_folder'\n"
+            )
+            (template_dir / "folder" / "SQL04_source_dm_folder.sql").write_text(source_template, encoding="utf-8")
+            (template_dir / "folder" / "SQL04_target_dm_folder.sql").write_text(target_template, encoding="utf-8")
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="folder", type="folder", enabled=True)],
+                root_dir=root,
+                standard_definitions={"folder": StandardDefinition(standard_type_name="dm_folder", single_attributes=["r_object_id"], repeat_attributes=["authors"])},
+                type_overrides={
+                    "folder": {
+                        "ft_folder": OverrideDefinition(custom_single_attributes=["att_parent_flag"], custom_repeat_attributes=["att_parent_repeat"], use_as_parent=True),
+                        "ft_reg_folder": OverrideDefinition(custom_single_attributes=["att_new_flag"], custom_repeat_attributes=["att_new_repeat"]),
+                    }
+                },
+            )
+            export_sql_files(config)
+            source_sql = (output_dir / "source" / "folder" / "SQL04_source_ft_reg_folder.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "folder" / "SQL04_target_ft_reg_folder.sql").read_text(encoding="utf-8")
+            self.assertIn("d.att_parent_flag", source_sql)
+            self.assertIn("d.att_new_flag", source_sql)
+            self.assertIn("LISTAGG(NULLIF(TRIM(TO_CHAR(rp.att_parent_repeat)), ''), '|')", source_sql)
+            self.assertIn("LISTAGG(NULLIF(TRIM(TO_CHAR(rp.att_new_repeat)), ''), '|')", source_sql)
+            self.assertIn("STRING_AGG(NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(max), rp.att_parent_repeat))), N''), N'|')", target_sql)
+            self.assertIn("STRING_AGG(NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(max), rp.att_new_repeat))), N''), N'|')", target_sql)
+
+    def test_export_sql_files_excludes_folder_target_only_attributes_from_source_sql(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            template_dir = root / "sql"
+            (template_dir / "folder").mkdir(parents=True)
+            source_template = (
+                "SELECT\n"
+                "    d.r_object_id\n"
+                "FROM ft_folder_sp d\n"
+                "LEFT JOIN (\n"
+                "    SELECT\n"
+                "        rp.r_object_id\n"
+                "    FROM ft_folder_rp rp\n"
+                "    GROUP BY rp.r_object_id\n"
+                ") rp_agg\n"
+                "  ON rp_agg.r_object_id = d.r_object_id\n"
+                "WHERE d.r_object_type = 'ft_folder'\n"
+            )
+            target_template = source_template.replace("'ft_folder'", "N'ft_folder'")
+            (template_dir / "folder" / "SQL04_source_dm_folder.sql").write_text(source_template, encoding="utf-8")
+            (template_dir / "folder" / "SQL04_target_dm_folder.sql").write_text(target_template, encoding="utf-8")
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="folder", type="folder", enabled=True)],
+                root_dir=root,
+                standard_definitions={"folder": StandardDefinition(standard_type_name="dm_folder", single_attributes=["r_object_id"], repeat_attributes=[])},
+                type_overrides={"folder": {"ft_folder": OverrideDefinition(custom_single_attributes=["att_both", "att_target_only"], target_only_attributes=["att_target_only"])}} ,
+            )
+            export_sql_files(config)
+            source_sql = (output_dir / "source" / "folder" / "SQL04_source_ft_folder.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "folder" / "SQL04_target_ft_folder.sql").read_text(encoding="utf-8")
+            self.assertIn("d.att_both", source_sql)
+            self.assertNotIn("d.att_target_only", source_sql)
+            self.assertIn("d.att_target_only", target_sql)
+
     def test_gui_reads_multi_value_sections_from_structured_config(self) -> None:
         standard, custom = ComparisonToolApp._get_multi_value_sections(
             {"standard": ["authors", "r_version_label"], "custom": ["att_link_author", "att_safe_admin"]}
@@ -276,21 +510,23 @@ class ComparerTests(unittest.TestCase):
         app.job_scope_inherited_states = {job_name: {} for job_name in ["document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
         app.job_scope_states = {job_name: {} for job_name in ["document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
         app.job_scope_states["document"] = {
-            "standard": {"single": ["object_name"], "repeat": ["authors"], "exclude": ["i_contents_id"], "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}], "pool": [], "dump_classifications": {}, "use_as_parent": False},
-            "dm_document": {"single": ["att_legacy_object_id"], "repeat": ["folder_name"], "exclude": ["acl_name"], "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target": "att_legacy_object_id"}], "pool": [], "dump_classifications": {}, "use_as_parent": True},
+            "standard": {"single": ["object_name"], "repeat": ["authors"], "exclude": ["i_contents_id"], "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}], "target_only": ["att_target_only"], "pool": [], "dump_classifications": {}, "use_as_parent": False},
+            "dm_document": {"single": ["att_legacy_object_id"], "repeat": ["object_name"], "exclude": ["acl_name"], "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target": "att_legacy_object_id"}], "target_only": ["att_target_custom"], "pool": [], "dump_classifications": {}, "use_as_parent": True},
         }
         app.job_scope_states["snapshot"] = {
-            "standard": {"single": ["object_name"], "repeat": [], "exclude": ["r_object_id"], "mappings": [], "pool": [], "dump_classifications": {}, "use_as_parent": False},
-            "job_override": {"single": [], "repeat": ["authors"], "exclude": [], "mappings": [], "pool": [], "dump_classifications": {}, "use_as_parent": False},
+            "standard": {"single": ["object_name"], "repeat": [], "exclude": ["r_object_id"], "mappings": [], "target_only": [], "pool": [], "dump_classifications": {}, "use_as_parent": False},
+            "job_override": {"single": [], "repeat": ["authors"], "exclude": [], "mappings": [], "target_only": ["att_snapshot_target_only"], "pool": [], "dump_classifications": {}, "use_as_parent": False},
         }
         app._save_scope_models()
         self.assertEqual("dm_document", app.config_data["global"]["standard_definitions"]["document"]["standard_type_name"])
         self.assertEqual(["object_name"], app.config_data["global"]["standard_definitions"]["document"]["single_attributes"])
         self.assertEqual(["authors"], app.config_data["global"]["standard_definitions"]["document"]["repeat_attributes"])
+        self.assertEqual(["att_target_only"], app.config_data["global"]["standard_definitions"]["document"]["target_only_attributes"])
         self.assertEqual("att_legacy_object_id", app.config_data["type_overrides"]["document"]["dm_document"]["attribute_mappings"][0]["target"])
         self.assertEqual("att_legacy_object_id", app.config_data["global"]["standard_definitions"]["document"]["attribute_mappings"][0]["target_candidates"][0])
         self.assertEqual(["att_legacy_object_id"], app.config_data["type_overrides"]["document"]["dm_document"]["custom_single_attributes"])
-        self.assertEqual(["folder_name"], app.config_data["type_overrides"]["document"]["dm_document"]["custom_repeat_attributes"])
+        self.assertEqual(["object_name"], app.config_data["type_overrides"]["document"]["dm_document"]["custom_repeat_attributes"])
+        self.assertEqual(["att_target_custom"], app.config_data["type_overrides"]["document"]["dm_document"]["target_only_attributes"])
         self.assertTrue(app.config_data["type_overrides"]["document"]["dm_document"]["use_as_parent"])
         self.assertEqual(["authors"], app.config_data["job_overrides"]["snapshot"]["custom_repeat_attributes"])
 
@@ -304,6 +540,7 @@ class ComparerTests(unittest.TestCase):
                         "repeat_attributes": ["authors"],
                         "exclude_attributes": ["i_contents_id"],
                         "attribute_mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}],
+                        "target_only_attributes": ["att_target_only"],
                     }
                 }
             },
@@ -311,7 +548,7 @@ class ComparerTests(unittest.TestCase):
                 "document": {
                     "dm_document": {
                         "custom_single_attributes": ["att_custom"],
-                        "custom_repeat_attributes": ["folder_name"],
+                        "custom_repeat_attributes": ["object_name"],
                         "use_as_parent": True,
                     }
                 }
@@ -320,8 +557,9 @@ class ComparerTests(unittest.TestCase):
         app._load_scope_models()
         custom_state = app.job_scope_states["document"]["dm_document"]
         self.assertEqual(["att_custom"], custom_state["single"])
-        self.assertEqual(["folder_name"], custom_state["repeat"])
+        self.assertEqual(["object_name"], custom_state["repeat"])
         self.assertEqual(["i_contents_id"], custom_state["exclude"])
+        self.assertEqual(["att_target_only"], custom_state["target_only"])
         self.assertEqual("att_legacy_object_id", custom_state["mappings"][0]["target_candidates"][0])
         self.assertTrue(custom_state["use_as_parent"])
 
@@ -334,6 +572,7 @@ class ComparerTests(unittest.TestCase):
                     "repeat": ["authors"],
                     "exclude": ["i_contents_id"],
                     "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}],
+                    "target_only": ["att_target_only"],
                     "pool": [],
                     "dump_classifications": {},
                 }
@@ -343,7 +582,39 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual([], state["single"])
         self.assertEqual([], state["repeat"])
         self.assertEqual(["i_contents_id"], state["exclude"])
+        self.assertEqual(["att_target_only"], state["target_only"])
         self.assertEqual("att_legacy_object_id", state["mappings"][0]["target_candidates"][0])
+
+    def test_gui_load_scope_models_defaults_custom_target_only_from_standard_and_parent(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.config_data = {
+            "global": {
+                "standard_definitions": {
+                    "document": {
+                        "single_attributes": ["object_name"],
+                        "repeat_attributes": ["authors"],
+                        "exclude_attributes": ["i_contents_id"],
+                        "attribute_mappings": [],
+                        "target_only_attributes": ["att_standard_target_only"],
+                    }
+                }
+            },
+            "type_overrides": {
+                "document": {
+                    "dt_all_document": {
+                        "custom_single_attributes": ["att_parent"],
+                        "target_only_attributes": ["att_parent_target_only"],
+                        "use_as_parent": True,
+                    },
+                    "dt_reg_document": {
+                        "custom_single_attributes": ["att_child"],
+                    },
+                }
+            },
+        }
+        app._load_scope_models()
+        child_state = app.job_scope_states["document"]["dt_reg_document"]
+        self.assertEqual(["att_parent_target_only", "att_standard_target_only"], child_state["target_only"])
 
     def test_gui_scope_switch_saves_previous_scope_not_selected_scope(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
@@ -354,6 +625,7 @@ class ComparerTests(unittest.TestCase):
                     "repeat": ["authors", "keywords"],
                     "exclude": [],
                     "mappings": [],
+                    "target_only": [],
                     "pool": [],
                     "dump_classifications": {},
                 },
@@ -362,6 +634,7 @@ class ComparerTests(unittest.TestCase):
                     "repeat": ["att_custom_repeat"],
                     "exclude": [],
                     "mappings": [],
+                    "target_only": [],
                     "pool": [],
                     "dump_classifications": {},
                 },
@@ -373,12 +646,14 @@ class ComparerTests(unittest.TestCase):
         app.job_single_attribute_models = {"document": []}
         app.job_repeat_attribute_models = {"document": []}
         app.job_exclude_models = {"document": []}
+        app.job_target_only_models = {"document": []}
         app.job_mapping_models = {"document": []}
         app.job_attribute_pool_models = {"document": []}
         app.job_dump_classifications = {"document": {}}
         app.job_single_attribute_views = {"document": None}
         app.job_repeat_attribute_views = {"document": None}
         app.job_exclude_views = {"document": None}
+        app.job_target_only_views = {"document": None}
         app.job_attribute_pool_views = {"document": None}
         app._refresh_attribute_table = lambda tree, values: None
         app._refresh_mapping_view = lambda job_name: None
@@ -424,6 +699,7 @@ class ComparerTests(unittest.TestCase):
                     "repeat": ["authors"],
                     "exclude": [],
                     "mappings": [],
+                    "target_only": [],
                     "pool": [],
                     "dump_classifications": {},
                     "use_as_parent": False,
@@ -452,6 +728,7 @@ class ComparerTests(unittest.TestCase):
                     "repeat": ["authors"],
                     "exclude": [],
                     "mappings": [],
+                    "target_only": [],
                     "pool": [],
                     "dump_classifications": {},
                     "use_as_parent": False,
@@ -461,6 +738,7 @@ class ComparerTests(unittest.TestCase):
                     "repeat": ["att_parent_repeat"],
                     "exclude": [],
                     "mappings": [],
+                    "target_only": [],
                     "pool": [],
                     "dump_classifications": {},
                     "use_as_parent": True,
@@ -470,6 +748,7 @@ class ComparerTests(unittest.TestCase):
                     "repeat": [],
                     "exclude": [],
                     "mappings": [],
+                    "target_only": [],
                     "pool": [],
                     "dump_classifications": {},
                     "use_as_parent": False,
@@ -488,12 +767,14 @@ class ComparerTests(unittest.TestCase):
                     "repeat": ["d_attr", "c_attr"],
                     "exclude": ["x"],
                     "mappings": [{"name": "m1"}],
+                    "target_only": [],
                 },
                 "dt_target": {
                     "single": ["old_single"],
                     "repeat": ["old_repeat"],
                     "exclude": ["keep_exclude"],
                     "mappings": [{"name": "keep_mapping"}],
+                    "target_only": ["keep_target_only"],
                 },
             }
         }
@@ -503,6 +784,7 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual(["c_attr", "d_attr"], app.job_scope_states["document"]["dt_target"]["repeat"])
         self.assertEqual(["keep_exclude"], app.job_scope_states["document"]["dt_target"]["exclude"])
         self.assertEqual([{"name": "keep_mapping"}], app.job_scope_states["document"]["dt_target"]["mappings"])
+        self.assertEqual(["keep_target_only"], app.job_scope_states["document"]["dt_target"]["target_only"])
 
     def test_cli_resolve_job_definition_uses_standard_mappings_and_override_effective_excludes(self) -> None:
         job = JobConfig(name="document", type="document")
@@ -762,7 +1044,7 @@ class ComparerTests(unittest.TestCase):
                 "      custom_single_attributes:\n"
                 "      - att_legacy_object_id\n"
                 "      custom_repeat_attributes:\n"
-                "      - folder_name\n"
+                "      - object_name\n"
                 "      exclude_attributes:\n"
                 "      - acl_name\n"
                 "      attribute_mappings:\n"
@@ -780,7 +1062,7 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual(["authors"], config.standard_definitions["document"].repeat_attributes)
             self.assertEqual(["i_contents_id"], config.standard_definitions["document"].exclude_attributes)
             self.assertEqual(["att_legacy_object_id"], config.type_overrides["document"]["dm_document"].custom_single_attributes)
-            self.assertEqual(["folder_name"], config.type_overrides["document"]["dm_document"].custom_repeat_attributes)
+            self.assertEqual(["object_name"], config.type_overrides["document"]["dm_document"].custom_repeat_attributes)
             self.assertEqual(["acl_name"], config.type_overrides["document"]["dm_document"].exclude_attributes)
             self.assertEqual("att_legacy_object_id", config.type_overrides["document"]["dm_document"].attribute_mappings[0]["target"])
             self.assertFalse(config.type_overrides["document"]["dm_document"].use_as_parent)

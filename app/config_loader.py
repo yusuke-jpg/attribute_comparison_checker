@@ -180,6 +180,7 @@ def _load_standard_definitions(global_data: dict) -> dict[str, StandardDefinitio
             repeat_attributes=list((item or {}).get("repeat_attributes", []) or []),
             exclude_attributes=list((item or {}).get("exclude_attributes", []) or []),
             attribute_mappings=list((item or {}).get("attribute_mappings", []) or []),
+            target_only_attributes=list((item or {}).get("target_only_attributes", []) or []),
         )
         for job_type, item in data.items()
     }
@@ -220,6 +221,7 @@ def _build_override_definition(data: dict) -> OverrideDefinition:
         custom_repeat_attributes=list(data.get("custom_repeat_attributes", []) or []),
         exclude_attributes=list(data.get("exclude_attributes", []) or []),
         attribute_mappings=list(data.get("attribute_mappings", []) or []),
+        target_only_attributes=list(data.get("target_only_attributes", []) or []),
         use_as_parent=bool(data.get("use_as_parent", False)),
     )
 

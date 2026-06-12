@@ -30,6 +30,7 @@ class StandardDefinition:
     repeat_attributes: list[str] = field(default_factory=list)
     exclude_attributes: list[str] = field(default_factory=list)
     attribute_mappings: list[dict[str, Any]] = field(default_factory=list)
+    target_only_attributes: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -38,6 +39,7 @@ class OverrideDefinition:
     custom_repeat_attributes: list[str] = field(default_factory=list)
     exclude_attributes: list[str] = field(default_factory=list)
     attribute_mappings: list[dict[str, Any]] = field(default_factory=list)
+    target_only_attributes: list[str] = field(default_factory=list)
     use_as_parent: bool = False
 
 
