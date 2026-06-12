@@ -1376,9 +1376,31 @@ class ComparerTests(unittest.TestCase):
             write_job_outputs(output_dir, "sample", artifacts, "all")
             with (output_dir / "sample" / "sample_result.csv").open("r", encoding="utf-8", newline="") as handle:
                 rows = list(csv.DictReader(handle))
-            self.assertEqual("A,B", rows[0]["source_title"])
-            self.assertEqual("line1\\nline2", rows[0]["source_memo"])
-            self.assertEqual("", rows[0]["source_date_attr"])
+            self.assertEqual("A,B", rows[0]["sre_title"])
+            self.assertEqual("line1\\nline2", rows[0]["sre_memo"])
+            self.assertEqual("", rows[0]["sre_date_attr"])
+
+    def test_result_writer_uses_mapping_based_result_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output_dir = Path(tmp)
+            artifacts = JobArtifacts(
+                results=[
+                    ResultRecord(
+                        job_name="test",
+                        result_type="DIFF",
+                        source_id="1",
+                        target_id="2",
+                        source_values={"legacy_object_id_r_object_id": "SRC001"},
+                        target_values={"legacy_object_id_att_legacy_object_id_2026": "SRC001"},
+                        diff_attributes=[],
+                    )
+                ]
+            )
+            write_job_outputs(output_dir, "sample", artifacts, "all")
+            with (output_dir / "sample" / "sample_result.csv").open("r", encoding="utf-8", newline="") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual("SRC001", rows[0]["sre_legacy_object_id_r_object_id"])
+            self.assertEqual("SRC001", rows[0]["tgt_legacy_object_id_att_legacy_object_id_2026"])
 
     def test_error_writer_expands_structured_detail_columns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1825,7 +1847,7 @@ class ComparerTests(unittest.TestCase):
             artifacts = _run_job(config, job, load_idcorr(IdCorrConfig(file=idcorr_path)), MultiValueNormalizeConfig())
             self.assertEqual(1, len(artifacts.results))
             self.assertEqual("MATCH", artifacts.results[0].result_type)
-            self.assertEqual("SRC_DOC_10", artifacts.results[0].target_values["legacy_object_id"])
+            self.assertEqual("SRC_DOC_10", artifacts.results[0].target_values["legacy_object_id_att_legacy_object_id_2026"])
 
 
 if __name__ == "__main__":

@@ -58,7 +58,8 @@ def _filter_results(results: list[ResultRecord], display_mode: str) -> list[Resu
 
 
 def _write_results(path: Path, records: list[ResultRecord]) -> None:
-    attributes = sorted({*{k for r in records for k in r.source_values}, *{k for r in records for k in r.target_values}})
+    source_attributes = sorted({k for r in records for k in r.source_values})
+    target_attributes = sorted({k for r in records for k in r.target_values})
     header = [
         "job_name",
         "result_type",
@@ -67,9 +68,10 @@ def _write_results(path: Path, records: list[ResultRecord]) -> None:
         "diff_attribute_count",
         "diff_attributes",
     ]
-    for attr in attributes:
-        header.append(f"source_{attr}")
-        header.append(f"target_{attr}")
+    for attr in source_attributes:
+        header.append(f"sre_{attr}")
+    for attr in target_attributes:
+        header.append(f"tgt_{attr}")
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=header, quoting=csv.QUOTE_ALL)
         writer.writeheader()
@@ -82,9 +84,10 @@ def _write_results(path: Path, records: list[ResultRecord]) -> None:
                 "diff_attribute_count": len(record.diff_attributes),
                 "diff_attributes": normalize_output_value("|".join(record.diff_attributes)),
             }
-            for attr in attributes:
-                row[f"source_{attr}"] = normalize_output_value(record.source_values.get(attr, ""))
-                row[f"target_{attr}"] = normalize_output_value(record.target_values.get(attr, ""))
+            for attr in source_attributes:
+                row[f"sre_{attr}"] = normalize_output_value(record.source_values.get(attr, ""))
+            for attr in target_attributes:
+                row[f"tgt_{attr}"] = normalize_output_value(record.target_values.get(attr, ""))
             writer.writerow(row)
 
 

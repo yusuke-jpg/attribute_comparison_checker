@@ -30,6 +30,8 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
         compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"), artifacts)
         attributes = _resolve_attributes(job, compare_pairs)
         reference_attributes = _resolve_reference_attributes(job, compare_pairs)
+        output_keys = _resolve_output_keys(attributes)
+        reference_output_keys = _resolve_reference_output_keys(reference_attributes)
         _create_standard_diff_table(connection, job, attributes)
         matched_rows = load_duckdb_rows(connection, "select * from matched_pairs_with_diff")
         source_only_rows = load_duckdb_rows(connection, "select * from source_only_rows")
@@ -44,14 +46,14 @@ def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, i
         for row in source_only_rows:
             source_id = row["source_id"]
             source_row = _project_prefixed_row(row, "source_")
-            source_values = _select_output_values(source_row, attributes, 0)
-            source_values.update(_select_reference_output_values(source_row, reference_attributes, 0))
+            source_values = _select_output_values(source_row, attributes, output_keys, 0)
+            source_values.update(_select_reference_output_values(source_row, reference_attributes, reference_output_keys, 0))
             artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_id, "", source_values, {}, []))
         for row in target_only_rows:
             target_id = row["target_id"]
             target_row = _project_prefixed_row(row, "target_")
-            target_values = _select_output_values(target_row, attributes, 1)
-            target_values.update(_select_reference_output_values(target_row, reference_attributes, 1))
+            target_values = _select_output_values(target_row, attributes, output_keys, 1)
+            target_values.update(_select_reference_output_values(target_row, reference_attributes, reference_output_keys, 1))
             artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, target_values, []))
     finally:
         connection.close()
@@ -283,22 +285,51 @@ def _sql_normalize_scalar_expression(column_name: str) -> str:
     )
     
 
-def _select_output_values(row: dict[str, str], attributes: dict[str, tuple[str, str]], pair_index: int) -> dict[str, str]:
+def _select_output_values(
+    row: dict[str, str],
+    attributes: dict[str, tuple[str, str]],
+    output_keys: dict[str, tuple[str, str]],
+    pair_index: int,
+) -> dict[str, str]:
     output_values: dict[str, str] = {}
     for logical_name, pair in attributes.items():
         attr_name = pair[pair_index]
         if attr_name in row:
-            output_values[logical_name] = row[attr_name]
+            output_values[output_keys[logical_name][pair_index]] = row[attr_name]
     return output_values
 
 
-def _select_reference_output_values(row: dict[str, str], attributes: dict[str, tuple[str, str]], pair_index: int) -> dict[str, str]:
+def _select_reference_output_values(
+    row: dict[str, str],
+    attributes: dict[str, tuple[str, str]],
+    output_keys: dict[str, tuple[str, str]],
+    pair_index: int,
+) -> dict[str, str]:
     output_values: dict[str, str] = {}
     for logical_name, pair in attributes.items():
         attr_name = pair[pair_index]
         if attr_name in row:
-            output_values[f"ref_{logical_name}"] = row[attr_name]
+            output_values[output_keys[logical_name][pair_index]] = row[attr_name]
     return output_values
+
+
+def _resolve_output_keys(attributes: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
+    output_keys: dict[str, tuple[str, str]] = {}
+    for logical_name, (source_attr, target_attr) in attributes.items():
+        is_mapping = logical_name != source_attr or logical_name != target_attr or source_attr != target_attr
+        if is_mapping:
+            output_keys[logical_name] = (f"{logical_name}_{source_attr}", f"{logical_name}_{target_attr}")
+        else:
+            output_keys[logical_name] = (source_attr, target_attr)
+    return output_keys
+
+
+def _resolve_reference_output_keys(attributes: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:
+    output_keys = _resolve_output_keys(attributes)
+    return {
+        logical_name: (f"ref_{pair[0]}", f"ref_{pair[1]}")
+        for logical_name, pair in output_keys.items()
+    }
 
 
 def _build_compare_pairs(job: JobConfig, source_columns: list[str], target_columns: list[str], artifacts) -> dict[str, tuple[str, str]]:
@@ -406,6 +437,8 @@ def _compare_rows(job, source_id, target_id, source_row, target_row, attributes,
     diff_attributes: list[str] = []
     source_values: dict[str, str] = {}
     target_values: dict[str, str] = {}
+    output_keys = _resolve_output_keys(attributes)
+    reference_output_keys = _resolve_reference_output_keys(reference_attributes)
     multi_value_set = set(job.multi_value_attributes)
     sql_diff_attributes = set(filter(None, (sql_row or {}).get("sql_diff_attributes", "").split("|")))
     for logical_name, (source_attr, target_attr) in attributes.items():
@@ -423,8 +456,8 @@ def _compare_rows(job, source_id, target_id, source_row, target_row, attributes,
             continue
         left = source_row.get(source_attr, "")
         right = target_row.get(target_attr, "")
-        source_values[logical_name] = left
-        target_values[logical_name] = right
+        source_values[output_keys[logical_name][0]] = left
+        target_values[output_keys[logical_name][1]] = right
         compare_type = "multi_value" if _is_multi_value(source_attr, multi_value_set) or _is_multi_value(target_attr, multi_value_set) else "normal"
         summary = artifacts.attribute_summary.setdefault(logical_name, AttributeSummaryRecord(logical_name, compare_type))
         summary.compared_count += 1
@@ -435,8 +468,8 @@ def _compare_rows(job, source_id, target_id, source_row, target_row, attributes,
         if has_diff:
             diff_attributes.append(logical_name)
             summary.diff_count += 1
-    source_values.update(_select_reference_output_values(source_row, reference_attributes, 0))
-    target_values.update(_select_reference_output_values(target_row, reference_attributes, 1))
+    source_values.update(_select_reference_output_values(source_row, reference_attributes, reference_output_keys, 0))
+    target_values.update(_select_reference_output_values(target_row, reference_attributes, reference_output_keys, 1))
     result_type = "MATCH" if not diff_attributes else "DIFF"
     return ResultRecord(job.name, result_type, source_id, target_id, source_values, target_values, diff_attributes)
 
