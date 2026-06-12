@@ -61,6 +61,7 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
         _create_content_diff_table(connection, attributes)
         matched_rows = load_duckdb_rows(connection, "select * from content_matched_with_diff")
         all_keys = sorted(set(source_by_key) | set(target_by_key))
+        output_pairs = [(attr, attr) for attr in attributes]
         for key in all_keys:
             source_row = source_by_key.get(key)
             target_row = target_by_key.get(key)
@@ -87,11 +88,11 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
                     if attr in sql_diff_attributes or normalize_scalar(left) != normalize_scalar(right):
                         diff_attributes.append(attr)
                         summary.diff_count += 1
-                artifacts.results.append(ResultRecord(job.name, "MATCH" if not diff_attributes else "DIFF", source_row["r_object_id"], target_row["r_object_id"], source_values, target_values, diff_attributes))
+                artifacts.results.append(ResultRecord(job.name, "MATCH" if not diff_attributes else "DIFF", source_row["r_object_id"], target_row["r_object_id"], source_values, target_values, diff_attributes, output_pairs))
             elif source_row:
-                artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_row["r_object_id"], "", source_row, {}, []))
+                artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_row["r_object_id"], "", source_row, {}, [], [(attr, attr) for attr in source_row]))
             elif target_row:
-                artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_row["r_object_id"], {}, target_row, []))
+                artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_row["r_object_id"], {}, target_row, [], [(attr, attr) for attr in target_row]))
     finally:
         connection.close()
     return artifacts

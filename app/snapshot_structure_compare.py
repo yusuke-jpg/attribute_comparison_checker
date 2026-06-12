@@ -55,6 +55,7 @@ def run_snapshot_structure_compare(job: JobConfig, source_path: Path, target_pat
         all_keys = sorted(set(source_items) | set(target_items))
         missing_parent_ids: set[str] = set()
         missing_component_ids: set[str] = set()
+        base_output_pairs = [(attr, attr) for attr in compare_sequence] if 'compare_sequence' in locals() else []
         for key in all_keys:
             source_item = source_items.get(key)
             target_item = target_items.get(key)
@@ -68,6 +69,7 @@ def run_snapshot_structure_compare(job: JobConfig, source_path: Path, target_pat
                 compare_sequence = ["snapshot_type", *compare_attributes]
                 if "snapshot_type" in excluded:
                     compare_sequence = [attr for attr in compare_sequence if attr != "snapshot_type"]
+                output_pairs = [(attr, attr) for attr in compare_sequence]
                 for attr in compare_sequence:
                     left = source_item.get(attr, "")
                     right = target_item.get(attr, "")
@@ -129,6 +131,7 @@ def run_snapshot_structure_compare(job: JobConfig, source_path: Path, target_pat
                         source_values,
                         target_values,
                         diff_attributes,
+                        output_pairs,
                     )
                 )
             elif source_item:

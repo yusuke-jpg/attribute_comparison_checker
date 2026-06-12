@@ -1476,6 +1476,31 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual("SRC001", rows[0]["sre_legacy_object_id_r_object_id"])
             self.assertEqual("SRC001", rows[0]["tgt_legacy_object_id_att_legacy_object_id_2026"])
 
+    def test_result_writer_interleaves_source_and_target_columns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output_dir = Path(tmp)
+            artifacts = JobArtifacts(
+                results=[
+                    ResultRecord(
+                        job_name="test",
+                        result_type="DIFF",
+                        source_id="1",
+                        target_id="2",
+                        source_values={"A": "a1", "B_src": "b1"},
+                        target_values={"A": "a2", "B_tgt": "b2"},
+                        diff_attributes=["A"],
+                        output_pairs=[("A", "A"), ("B_src", "B_tgt")],
+                    )
+                ]
+            )
+            write_job_outputs(output_dir, "sample", artifacts, "all")
+            with (output_dir / "sample" / "sample_result.csv").open("r", encoding="utf-8", newline="") as handle:
+                header = next(csv.reader(handle))
+            self.assertEqual(
+                ["sre_A", "tgt_A", "sre_B_src", "tgt_B_tgt"],
+                header[6:10],
+            )
+
     def test_error_writer_expands_structured_detail_columns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             output_dir = Path(tmp)

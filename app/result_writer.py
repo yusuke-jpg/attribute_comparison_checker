@@ -58,8 +58,15 @@ def _filter_results(results: list[ResultRecord], display_mode: str) -> list[Resu
 
 
 def _write_results(path: Path, records: list[ResultRecord]) -> None:
-    source_attributes = sorted({k for r in records for k in r.source_values})
-    target_attributes = sorted({k for r in records for k in r.target_values})
+    ordered_pairs: list[tuple[str, str]] = []
+    seen_pairs: set[tuple[str, str]] = set()
+    for record in records:
+        pairs = record.output_pairs or [(attr, attr) for attr in sorted(set(record.source_values) | set(record.target_values))]
+        for pair in pairs:
+            if pair in seen_pairs:
+                continue
+            seen_pairs.add(pair)
+            ordered_pairs.append(pair)
     header = [
         "job_name",
         "result_type",
@@ -68,10 +75,9 @@ def _write_results(path: Path, records: list[ResultRecord]) -> None:
         "diff_attribute_count",
         "diff_attributes",
     ]
-    for attr in source_attributes:
-        header.append(f"sre_{attr}")
-    for attr in target_attributes:
-        header.append(f"tgt_{attr}")
+    for source_attr, target_attr in ordered_pairs:
+        header.append(f"sre_{source_attr}")
+        header.append(f"tgt_{target_attr}")
     with path.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=header, quoting=csv.QUOTE_ALL)
         writer.writeheader()
@@ -84,10 +90,9 @@ def _write_results(path: Path, records: list[ResultRecord]) -> None:
                 "diff_attribute_count": len(record.diff_attributes),
                 "diff_attributes": normalize_output_value("|".join(record.diff_attributes)),
             }
-            for attr in source_attributes:
-                row[f"sre_{attr}"] = normalize_output_value(record.source_values.get(attr, ""))
-            for attr in target_attributes:
-                row[f"tgt_{attr}"] = normalize_output_value(record.target_values.get(attr, ""))
+            for source_attr, target_attr in ordered_pairs:
+                row[f"sre_{source_attr}"] = normalize_output_value(record.source_values.get(source_attr, ""))
+                row[f"tgt_{target_attr}"] = normalize_output_value(record.target_values.get(target_attr, ""))
             writer.writerow(row)
 
 

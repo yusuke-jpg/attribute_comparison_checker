@@ -27,6 +27,7 @@ def run_vd_structure_compare(job: JobConfig, source_path: Path, target_path: Pat
         target_columns = fetch_column_names(connection, "target_vd")
         excluded = {"r_object_id", "parent_id", "parent_name", "order_no"}
         attributes = sorted((set(source_columns) & set(target_columns)) - excluded)
+        output_pairs = [(attr, attr) for attr in attributes]
         _create_vd_diff_table(connection, [attr for attr in attributes if attr != "component_id"])
         vd_diff_rows = load_duckdb_rows(connection, "select * from vd_matched_with_diff")
         all_keys = sorted(set(source_items) | set(target_items))
@@ -61,11 +62,11 @@ def run_vd_structure_compare(job: JobConfig, source_path: Path, target_path: Pat
                     elif attr in sql_diff_attributes or normalize_scalar(left) != normalize_scalar(right):
                         diff_attributes.append(attr)
                         summary.diff_count += 1
-                artifacts.results.append(ResultRecord(job.name, "MATCH" if not diff_attributes else "DIFF", source_item.get("component_id", ""), target_item.get("component_id", ""), source_values, target_values, diff_attributes))
+                artifacts.results.append(ResultRecord(job.name, "MATCH" if not diff_attributes else "DIFF", source_item.get("component_id", ""), target_item.get("component_id", ""), source_values, target_values, diff_attributes, output_pairs))
             elif source_item:
-                artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_item.get("component_id", ""), "", source_item, {}, []))
+                artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_item.get("component_id", ""), "", source_item, {}, [], [(attr, attr) for attr in source_item]))
             elif target_item:
-                artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_item.get("component_id", ""), {}, target_item, []))
+                artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_item.get("component_id", ""), {}, target_item, [], [(attr, attr) for attr in target_item]))
     finally:
         connection.close()
     return artifacts

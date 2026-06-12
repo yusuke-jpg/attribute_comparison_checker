@@ -125,6 +125,7 @@ class ResultRecord:
     source_values: dict[str, str]
     target_values: dict[str, str]
     diff_attributes: list[str]
+    output_pairs: list[tuple[str, str]] = field(default_factory=list)
 
 
 @dataclass(slots=True)
