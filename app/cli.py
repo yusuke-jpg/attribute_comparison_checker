@@ -10,6 +10,7 @@ from typing import Callable
 
 from app.config_loader import load_config
 from app.content_compare import run_content_compare
+from app.duckdb_loader import create_connection
 from app.idcorr_loader import load_idcorr
 from app.models import AppConfig, JobConfig, OverrideDefinition, StandardDefinition
 from app.result_writer import write_job_outputs, write_overall_outputs
@@ -166,23 +167,27 @@ def _run_multi_file_standard_job(config: AppConfig, job, idcorr, normalize_confi
         source_candidates = [path for path in source_candidates if "_source_" in path.stem.lower()]
         target_candidates = [path for path in target_candidates if "_target_" in path.stem.lower()]
     target_files = {_multi_file_match_key(path.stem, match_mode): path for path in target_candidates}
-    for source_file in source_candidates:
-        target_file = target_files.get(_multi_file_match_key(source_file.stem, match_mode))
-        if target_file is None or not target_file.exists():
-            continue
-        object_type = _resolve_object_type_from_filename(source_file.stem)
-        file_job = replace(job, name=f"{base_name}_{source_file.stem}", object_type=object_type, options=dict(job.options))
-        file_job.options["scope_idcorr_to_current_file"] = True
-        file_job = _resolve_job_definition(config, file_job, object_type)
-        partial = run_standard_compare(file_job, source_file, target_file, idcorr, normalize_config)
-        artifacts.results.extend(partial.results)
-        artifacts.errors.extend(partial.errors)
-        artifacts.warnings.extend(partial.warnings)
-        for key, value in partial.attribute_summary.items():
-            summary = artifacts.attribute_summary.setdefault(key, value)
-            if summary is not value:
-                summary.compared_count += value.compared_count
-                summary.diff_count += value.diff_count
+    connection = create_connection()
+    try:
+        for source_file in source_candidates:
+            target_file = target_files.get(_multi_file_match_key(source_file.stem, match_mode))
+            if target_file is None or not target_file.exists():
+                continue
+            object_type = _resolve_object_type_from_filename(source_file.stem)
+            file_job = replace(job, name=f"{base_name}_{source_file.stem}", object_type=object_type, options=dict(job.options))
+            file_job.options["scope_idcorr_to_current_file"] = True
+            file_job = _resolve_job_definition(config, file_job, object_type)
+            partial = run_standard_compare(file_job, source_file, target_file, idcorr, normalize_config, connection=connection)
+            artifacts.results.extend(partial.results)
+            artifacts.errors.extend(partial.errors)
+            artifacts.warnings.extend(partial.warnings)
+            for key, value in partial.attribute_summary.items():
+                summary = artifacts.attribute_summary.setdefault(key, value)
+                if summary is not value:
+                    summary.compared_count += value.compared_count
+                    summary.diff_count += value.diff_count
+    finally:
+        connection.close()
     return artifacts
 
 

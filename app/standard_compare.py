@@ -8,57 +8,63 @@ from app.models import AttributeSummaryRecord, ErrorRecord, IdCorrMaps, JobArtif
 from app.normalizer import normalize_scalar, values_equal
 
 
-def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, idcorr: IdCorrMaps, normalize_config) -> JobArtifacts:
-    artifacts = JobArtifacts()
-    connection = create_connection()
+def run_standard_compare(job: JobConfig, source_path: Path, target_path: Path, idcorr: IdCorrMaps, normalize_config, connection=None) -> JobArtifacts:
+    owned_connection = connection is None
+    connection = connection or create_connection()
     try:
-        load_csv_into_duckdb(connection, "source_csv", source_path)
-        load_csv_into_duckdb(connection, "target_csv", target_path)
-        id_type = _resolve_idcorr_type(job.type)
-        _register_idcorr_mapping(connection, idcorr, id_type, job.type)
-        if job.type in {"document", "snapshot"} or job.options.get("scope_idcorr_to_current_file"):
-            _scope_active_idcorr_to_current_file(connection)
-        _create_standard_match_tables(connection, job.type)
-        for duplicate_id in _find_duplicates(connection, "source_csv", "r_object_id"):
-            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id, details={"table": "source_csv", "key_column": "r_object_id"}))
-        for duplicate_id in _find_duplicates(connection, "target_csv", "r_object_id"):
-            artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_ID", "target CSVでIDが重複", target_id=duplicate_id, details={"table": "target_csv", "key_column": "r_object_id"}))
-        for row in _find_missing_mapping_rows(connection, "source"):
-            artifacts.errors.append(ErrorRecord(job.name, "SOURCE_ID_NOT_FOUND", "idcorrの移行前IDがsource CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "source", "idcorr_type": id_type}))
-        for row in _find_missing_mapping_rows(connection, "target"):
-            artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "target", "idcorr_type": id_type}))
-        compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"), artifacts)
-        attributes = _resolve_attributes(job, compare_pairs)
-        reference_attributes = _resolve_reference_attributes(job, compare_pairs)
-        output_keys = _resolve_output_keys(attributes)
-        reference_output_keys = _resolve_reference_output_keys(reference_attributes)
-        output_pairs = _resolve_output_pairs(output_keys)
-        reference_output_pairs = _resolve_output_pairs(reference_output_keys)
-        _create_standard_diff_table(connection, job, attributes)
-        matched_rows = load_duckdb_rows(connection, "select * from matched_pairs_with_diff")
-        source_only_rows = load_duckdb_rows(connection, "select * from source_only_rows")
-        target_only_rows = load_duckdb_rows(connection, "select * from target_only_rows")
-        for row in matched_rows:
-            source_id = row["source_id"]
-            target_id = row["target_id"]
-            source_row = _project_prefixed_row(row, "source_")
-            target_row = _project_prefixed_row(row, "target_")
-            result = _compare_rows(job, source_id, target_id, source_row, target_row, attributes, reference_attributes, normalize_config, artifacts, row)
-            artifacts.results.append(result)
-        for row in source_only_rows:
-            source_id = row["source_id"]
-            source_row = _project_prefixed_row(row, "source_")
-            source_values = _select_output_values(source_row, attributes, output_keys, 0)
-            source_values.update(_select_reference_output_values(source_row, reference_attributes, reference_output_keys, 0))
-            artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_id, "", source_values, {}, [], output_pairs + reference_output_pairs))
-        for row in target_only_rows:
-            target_id = row["target_id"]
-            target_row = _project_prefixed_row(row, "target_")
-            target_values = _select_output_values(target_row, attributes, output_keys, 1)
-            target_values.update(_select_reference_output_values(target_row, reference_attributes, reference_output_keys, 1))
-            artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, target_values, [], output_pairs + reference_output_pairs))
+        return _run_standard_compare_with_connection(job, source_path, target_path, idcorr, normalize_config, connection)
     finally:
-        connection.close()
+        if owned_connection:
+            connection.close()
+
+
+def _run_standard_compare_with_connection(job: JobConfig, source_path: Path, target_path: Path, idcorr: IdCorrMaps, normalize_config, connection) -> JobArtifacts:
+    artifacts = JobArtifacts()
+    load_csv_into_duckdb(connection, "source_csv", source_path)
+    load_csv_into_duckdb(connection, "target_csv", target_path)
+    id_type = _resolve_idcorr_type(job.type)
+    _register_idcorr_mapping(connection, idcorr, id_type, job.type)
+    if job.type in {"document", "snapshot"} or job.options.get("scope_idcorr_to_current_file"):
+        _scope_active_idcorr_to_current_file(connection)
+    _create_standard_match_tables(connection, job.type)
+    for duplicate_id in _find_duplicates(connection, "source_csv", "r_object_id"):
+        artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_SOURCE_ID", "source CSVでIDが重複", source_id=duplicate_id, details={"table": "source_csv", "key_column": "r_object_id"}))
+    for duplicate_id in _find_duplicates(connection, "target_csv", "r_object_id"):
+        artifacts.errors.append(ErrorRecord(job.name, "DUPLICATE_TARGET_ID", "target CSVでIDが重複", target_id=duplicate_id, details={"table": "target_csv", "key_column": "r_object_id"}))
+    for row in _find_missing_mapping_rows(connection, "source"):
+        artifacts.errors.append(ErrorRecord(job.name, "SOURCE_ID_NOT_FOUND", "idcorrの移行前IDがsource CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "source", "idcorr_type": id_type}))
+    for row in _find_missing_mapping_rows(connection, "target"):
+        artifacts.errors.append(ErrorRecord(job.name, "TARGET_ID_NOT_FOUND", "idcorrの移行後IDがtarget CSVに存在しない", source_id=row["source_id"], target_id=row["target_id"], details={"missing_side": "target", "idcorr_type": id_type}))
+    compare_pairs = _build_compare_pairs(job, fetch_column_names(connection, "source_csv"), fetch_column_names(connection, "target_csv"), artifacts)
+    attributes = _resolve_attributes(job, compare_pairs)
+    reference_attributes = _resolve_reference_attributes(job, compare_pairs)
+    output_keys = _resolve_output_keys(attributes)
+    reference_output_keys = _resolve_reference_output_keys(reference_attributes)
+    output_pairs = _resolve_output_pairs(output_keys)
+    reference_output_pairs = _resolve_output_pairs(reference_output_keys)
+    _create_standard_diff_table(connection, job, attributes)
+    matched_rows = load_duckdb_rows(connection, "select * from matched_pairs_with_diff")
+    source_only_rows = load_duckdb_rows(connection, "select * from source_only_rows")
+    target_only_rows = load_duckdb_rows(connection, "select * from target_only_rows")
+    for row in matched_rows:
+        source_id = row["source_id"]
+        target_id = row["target_id"]
+        source_row = _project_prefixed_row(row, "source_")
+        target_row = _project_prefixed_row(row, "target_")
+        result = _compare_rows(job, source_id, target_id, source_row, target_row, attributes, reference_attributes, normalize_config, artifacts, row)
+        artifacts.results.append(result)
+    for row in source_only_rows:
+        source_id = row["source_id"]
+        source_row = _project_prefixed_row(row, "source_")
+        source_values = _select_output_values(source_row, attributes, output_keys, 0)
+        source_values.update(_select_reference_output_values(source_row, reference_attributes, reference_output_keys, 0))
+        artifacts.results.append(ResultRecord(job.name, "SOURCE_ONLY", source_id, "", source_values, {}, [], output_pairs + reference_output_pairs))
+    for row in target_only_rows:
+        target_id = row["target_id"]
+        target_row = _project_prefixed_row(row, "target_")
+        target_values = _select_output_values(target_row, attributes, output_keys, 1)
+        target_values.update(_select_reference_output_values(target_row, reference_attributes, reference_output_keys, 1))
+        artifacts.results.append(ResultRecord(job.name, "TARGET_ONLY", "", target_id, {}, target_values, [], output_pairs + reference_output_pairs))
     return artifacts
 
 
