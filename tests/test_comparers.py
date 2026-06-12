@@ -229,6 +229,44 @@ class ComparerTests(unittest.TestCase):
             self.assertIn("d.r_object_type = 'ct_main_cabinet'", (output_dir / "source" / "cabinet" / "SQL02_source_ct_main_cabinet.sql").read_text(encoding="utf-8"))
             self.assertIn("d.r_object_type = N'ct_reg_cabinet'", (output_dir / "target" / "cabinet" / "SQL02_target_ct_reg_cabinet.sql").read_text(encoding="utf-8"))
 
+    def test_export_sql_files_normalizes_oracle_unicode_literals_and_adds_missing_select_comma(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            template_dir = root / "sql"
+            (template_dir / "cabinet").mkdir(parents=True)
+            source_template = (
+                "SELECT\n"
+                "    d.r_object_id\n"
+                "FROM dm_cabinet_sp d\n"
+                "LEFT JOIN (\n"
+                "    SELECT\n"
+                "        rp.r_object_id\n"
+                "    FROM dm_cabinet_rp rp\n"
+                "    GROUP BY rp.r_object_id\n"
+                ") rp_agg\n"
+                "  ON rp_agg.r_object_id = d.r_object_id\n"
+                "WHERE d.r_object_type = N'dm_cabinet'\n"
+            )
+            target_template = source_template
+            (template_dir / "cabinet" / "SQL02_source_dm_cabinet.sql").write_text(source_template, encoding="utf-8")
+            (template_dir / "cabinet" / "SQL02_target_dm_cabinet.sql").write_text(target_template, encoding="utf-8")
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="cabinet", type="cabinet", enabled=True)],
+                root_dir=root,
+                standard_definitions={"cabinet": StandardDefinition(standard_type_name="dm_cabinet", single_attributes=["r_object_id", "object_name"], repeat_attributes=[])},
+            )
+            export_sql_files(config)
+            source_sql = (output_dir / "source" / "cabinet" / "SQL02_source_dm_cabinet.sql").read_text(encoding="utf-8")
+            self.assertIn("d.r_object_id,", source_sql)
+            self.assertIn("d.object_name", source_sql)
+            self.assertIn("d.r_object_type = 'dm_cabinet'", source_sql)
+            self.assertNotIn("N'dm_cabinet'", source_sql)
+
     def test_export_sql_files_rebuilds_document_custom_columns_from_config(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

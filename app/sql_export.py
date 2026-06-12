@@ -336,6 +336,7 @@ def _is_date_like_attribute(attr: str) -> bool:
 
 
 def _augment_folder_like_sql(config: AppConfig, job_type: str, object_type: str, sql_text: str, dialect: str, side: str) -> str:
+    sql_text = _normalize_string_literals(sql_text, dialect)
     single_attrs, repeat_attrs = _resolved_folder_like_attributes(config, job_type, object_type, side)
     existing_single = _existing_top_level_attributes(sql_text)
     existing_repeat = _existing_repeat_attributes(sql_text)
@@ -432,7 +433,11 @@ def _insert_single_attributes(sql_text: str, attributes: list[str], dialect: str
     if not expressions:
         return sql_text
     block = "\n".join(f"    {expr}" for expr in expressions) + "\n\n"
-    return re.sub(r"\nFROM ", "\n" + block + "FROM ", sql_text, count=1)
+    match = re.search(r"\nFROM ", sql_text)
+    if not match:
+        return sql_text
+    prefix = _ensure_trailing_comma_before_index(sql_text, match.start())
+    return prefix + "\n" + block + sql_text[match.start() + 1:]
 
 
 def _insert_repeat_attributes(sql_text: str, attributes: list[str], dialect: str, *, sqlserver_order_by_folder_id: bool) -> str:
@@ -443,4 +448,25 @@ def _insert_repeat_attributes(sql_text: str, attributes: list[str], dialect: str
     match = re.search(r"\n\s*FROM .*?_rp rp", sql_text)
     if not match:
         return sql_text
-    return sql_text[:match.start()] + "\n" + block + sql_text[match.start():]
+    prefix = _ensure_trailing_comma_before_index(sql_text, match.start())
+    return prefix + "\n" + block + sql_text[match.start():]
+
+
+def _ensure_trailing_comma_before_index(sql_text: str, boundary: int) -> str:
+    prefix = sql_text[:boundary]
+    lines = prefix.splitlines()
+    for index in range(len(lines) - 1, -1, -1):
+        stripped = lines[index].strip()
+        if not stripped:
+            continue
+        if stripped.endswith(","):
+            return prefix
+        lines[index] = lines[index] + ","
+        return "\n".join(lines)
+    return prefix
+
+
+def _normalize_string_literals(sql_text: str, dialect: str) -> str:
+    if dialect == "oracle":
+        return re.sub(r"\bN'([^']*)'", r"'\1'", sql_text)
+    return sql_text
