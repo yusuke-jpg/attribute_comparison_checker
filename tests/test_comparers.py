@@ -939,6 +939,80 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual(["acl_name"], resolved_child.exclude_attributes)
         self.assertEqual("att_legacy_object_id_2026", resolved_child.attribute_mappings[0]["target"])
 
+    def test_cli_resolve_job_definition_aligns_child_mapping_names_to_parent(self) -> None:
+        job = JobConfig(name="document", type="document")
+        config = self._app_config_for_jobs(
+            job,
+            standard_definitions={"document": StandardDefinition(standard_type_name="dm_document")},
+            type_overrides={
+                "document": {
+                    "dt_all_document": OverrideDefinition(
+                        attribute_mappings=[
+                            {"name": "MPG1", "source": "r_object_id", "target": "att_legacy_object_id_2026"},
+                            {"name": "MPG2", "source": "r_modifier", "target": "att_legacy_modifier_2026"},
+                        ],
+                        use_as_parent=True,
+                    ),
+                    "dt_reg_document": OverrideDefinition(
+                        attribute_mappings=[
+                            {"name": "att_legacy_object_id_2026", "source": "r_object_id", "target": "att_legacy_object_id_2026"},
+                            {"name": "att_legacy_modifier_2026", "source": "r_modifier", "target": "att_legacy_modifier_2026"},
+                        ]
+                    ),
+                }
+            },
+        )
+        resolved_child = _resolve_job_definition(config, job, "dt_reg_document")
+        self.assertEqual("MPG1", resolved_child.attribute_mappings[0]["name"])
+        self.assertEqual("MPG2", resolved_child.attribute_mappings[1]["name"])
+
+    def test_document_multi_file_standard_type_does_not_inherit_default_document_mappings(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            document_dir = root / "document"
+            document_dir.mkdir()
+            idcorr_path.write_text("Revision,SRC_DOC_10,TGT_DOC_10\n", encoding="utf-8")
+            (document_dir / "SQL10_source_dm_document.csv").write_text(
+                "r_object_id,object_name\nSRC_DOC_10,Doc 10\n",
+                encoding="utf-8",
+            )
+            (document_dir / "SQL10_target_dm_document.csv").write_text(
+                "r_object_id,object_name\nTGT_DOC_10,Doc 10\n",
+                encoding="utf-8",
+            )
+            job = JobConfig(
+                name="document",
+                type="document",
+                source_dir="./document",
+                target_dir="./document",
+                options={"csv_file_condition": "*.csv"},
+            )
+            config = self._app_config_for_jobs(
+                job,
+                standard_definitions={
+                    "document": StandardDefinition(
+                        standard_type_name="dm_document",
+                        single_attributes=["object_name"],
+                        repeat_attributes=[],
+                        exclude_attributes=[],
+                        attribute_mappings=[],
+                    )
+                },
+                type_overrides={
+                    "document": {
+                        "dt_all_document": OverrideDefinition(
+                            attribute_mappings=[{"name": "MPG1", "source": "r_object_id", "target": "att_legacy_object_id_2026"}],
+                            use_as_parent=True,
+                        )
+                    }
+                },
+            )
+            config.root_dir = root
+            artifacts = _run_job(config, job, load_idcorr(IdCorrConfig(file=idcorr_path)), MultiValueNormalizeConfig())
+            self.assertEqual(0, len(artifacts.warnings))
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+
     def test_gui_split_common_base_for_file_paths(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.config_path = Path.cwd() / "compare_config.yaml"

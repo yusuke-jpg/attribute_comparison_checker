@@ -46,7 +46,6 @@ DEFAULT_MULTI_VALUE_ATTRIBUTES = [
 DEFAULT_DOCUMENT_OPTIONS = {
     "exclude_attributes": DEFAULT_DOCUMENT_EXCLUDES,
     "multi_value_attributes": [*DEFAULT_MULTI_VALUE_ATTRIBUTES, "att_link_*"],
-    "attribute_mappings": DEFAULT_DOCUMENT_MAPPINGS,
 }
 
 DEFAULT_FOLDER_LIKE_OPTIONS = {
@@ -224,6 +223,7 @@ def _merge_job_defaults(job, defaults: dict) -> None:
 def _resolve_job_definition(config: AppConfig, job: JobConfig, object_type: str | None) -> JobConfig:
     standard, parent_override_name = _resolve_standard_definition(config, job.type)
     override, has_specific_override = _resolve_override(config, job, object_type, parent_override_name)
+    override = _effective_override(config, job.type, object_type, standard.standard_type_name, parent_override_name, override)
     single_attributes = list(dict.fromkeys([*standard.single_attributes, *override.custom_single_attributes, *job.single_attributes]))
     repeat_attributes = list(dict.fromkeys([*standard.repeat_attributes, *override.custom_repeat_attributes, *job.repeat_attributes]))
     if has_specific_override:
@@ -252,21 +252,37 @@ def _resolve_standard_definition(config: AppConfig, job_type: str) -> tuple[Stan
     for object_type, override in config.type_overrides.get(job_type, {}).items():
         if override.use_as_parent:
             parent_override_name = object_type
-            standard = StandardDefinition(
-                standard_type_name=standard.standard_type_name,
-                single_attributes=list(dict.fromkeys([*standard.single_attributes, *override.custom_single_attributes])),
-                repeat_attributes=list(dict.fromkeys([*standard.repeat_attributes, *override.custom_repeat_attributes])),
-                exclude_attributes=list(override.exclude_attributes or standard.exclude_attributes),
-                attribute_mappings=list(override.attribute_mappings or standard.attribute_mappings),
-            )
             break
     return standard, parent_override_name
 
 
+def _effective_override(
+    config: AppConfig,
+    job_type: str,
+    object_type: str | None,
+    standard_type_name: str | None,
+    parent_override_name: str | None,
+    override: OverrideDefinition,
+) -> OverrideDefinition:
+    if not object_type or not parent_override_name or object_type in {parent_override_name, standard_type_name}:
+        return override
+    parent_override = config.type_overrides.get(job_type, {}).get(parent_override_name)
+    if parent_override is None:
+        return override
+    parent_mappings = parent_override.attribute_mappings
+    child_mappings = _align_mapping_names_to_parent(parent_mappings, override.attribute_mappings)
+    return OverrideDefinition(
+        custom_single_attributes=list(dict.fromkeys([*parent_override.custom_single_attributes, *override.custom_single_attributes])),
+        custom_repeat_attributes=list(dict.fromkeys([*parent_override.custom_repeat_attributes, *override.custom_repeat_attributes])),
+        exclude_attributes=list(override.exclude_attributes or parent_override.exclude_attributes),
+        attribute_mappings=list(child_mappings or parent_mappings),
+        target_only_attributes=list(override.target_only_attributes or parent_override.target_only_attributes),
+        use_as_parent=override.use_as_parent,
+    )
+
+
 def _resolve_override(config: AppConfig, job: JobConfig, object_type: str | None, parent_override_name: str | None) -> tuple[OverrideDefinition, bool]:
     if object_type:
-        if parent_override_name and object_type == parent_override_name:
-            return OverrideDefinition(), False
         type_override = config.type_overrides.get(job.type, {}).get(object_type)
         if type_override is not None:
             return type_override, True
@@ -284,6 +300,24 @@ def _merge_mapping_overrides(base: list[dict], override: list[dict]) -> list[dic
             merged = [existing for existing in merged if existing.get("source") != source]
         merged.append(item)
     return merged
+
+
+def _align_mapping_names_to_parent(parent_mappings: list[dict], child_mappings: list[dict]) -> list[dict]:
+    if not parent_mappings or not child_mappings:
+        return list(child_mappings)
+    parent_names_by_source = {
+        item.get("source"): item.get("name")
+        for item in parent_mappings
+        if item.get("source") and item.get("name")
+    }
+    normalized: list[dict] = []
+    for item in child_mappings:
+        updated = dict(item)
+        parent_name = parent_names_by_source.get(item.get("source"))
+        if parent_name:
+            updated["name"] = parent_name
+        normalized.append(updated)
+    return normalized
 
 
 def _resolve_object_type_from_filename(stem: str) -> str | None:
