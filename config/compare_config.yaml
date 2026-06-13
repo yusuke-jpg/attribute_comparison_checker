@@ -104,6 +104,7 @@ global:
       exclude_attributes:
       - i_contents_id
     content:
+      sql_object_name: dmr_content
       single_attributes:
       - parent_id
       - object_name
@@ -132,6 +133,7 @@ global:
       repeat_attributes: []
       exclude_attributes: []
     vd_structure:
+      sql_object_name: dmr_containment
       single_attributes:
       - parent_id
       - parent_name
@@ -344,6 +346,7 @@ global:
       - r_modifier
       - r_creator_name
     d2snapshot:
+      sql_object_name: d2c_snapshot
       single_attributes:
       - r_object_id
       - r_object_type
@@ -445,6 +448,7 @@ global:
       - r_modify_date
       - r_creator_name
     snapshot:
+      sql_object_name: dm_document
       single_attributes:
       - r_object_id
       - object_name
@@ -537,6 +541,7 @@ global:
       exclude_attributes:
       - r_object_id
     snapshot_structure:
+      sql_object_name: dm_assembly
       single_attributes:
       - snapshot_type
       - book_id
@@ -564,6 +569,15 @@ sql_export:
   target_db: sqlserver
   template_dir: ./sql
   output_dir: ./output/sql
+  file_prefixes:
+    cabinet: SQL02
+    folder: SQL05
+    document: SQL10
+    content: SQL01
+    vd_structure: SQL06
+    snapshot_structure: SQL08
+    d2snapshot: SQL09
+    snapshot: SQL09
 comparison_jobs:
 - name: document
   type: document

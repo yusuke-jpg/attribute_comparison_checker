@@ -16,6 +16,17 @@ from app.models import (
     StandardDefinition,
 )
 
+DEFAULT_SQL_FILE_PREFIXES = {
+    "cabinet": "SQL02",
+    "folder": "SQL05",
+    "document": "SQL10",
+    "content": "SQL01",
+    "vd_structure": "SQL06",
+    "snapshot_structure": "SQL08",
+    "d2snapshot": "SQL09",
+    "snapshot": "SQL09",
+}
+
 
 def load_config(config_path: str | Path) -> AppConfig:
     path = Path(config_path).resolve()
@@ -56,6 +67,7 @@ def load_config(config_path: str | Path) -> AppConfig:
             target_db=str(sql_export_data.get("target_db", "sqlserver") or "sqlserver").lower(),
             template_dir=(root_dir / sql_export_data.get("template_dir", "./sql")).resolve(),
             output_dir=(root_dir / sql_export_data.get("output_dir", "./output/sql")).resolve(),
+            file_prefixes=_load_sql_file_prefixes(sql_export_data.get("file_prefixes", {}) or {}),
         ),
         comparison_jobs=jobs,
         root_dir=root_dir,
@@ -99,6 +111,15 @@ def _deep_merge_dicts(base: dict, override: dict) -> dict:
         else:
             merged[key] = value
     return merged
+
+
+def _load_sql_file_prefixes(data: dict[str, str]) -> dict[str, str]:
+    prefixes = dict(DEFAULT_SQL_FILE_PREFIXES)
+    for job_name, value in data.items():
+        text = str(value or "").strip()
+        if text:
+            prefixes[job_name] = text
+    return prefixes
 
 
 def _build_job(data: dict) -> JobConfig:
@@ -176,6 +197,7 @@ def _load_standard_definitions(global_data: dict) -> dict[str, StandardDefinitio
     return {
         job_type: StandardDefinition(
             standard_type_name=(item or {}).get("standard_type_name"),
+            sql_object_name=(item or {}).get("sql_object_name"),
             single_attributes=list((item or {}).get("single_attributes", []) or []),
             repeat_attributes=list((item or {}).get("repeat_attributes", []) or []),
             exclude_attributes=list((item or {}).get("exclude_attributes", []) or []),

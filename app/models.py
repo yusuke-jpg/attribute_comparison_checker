@@ -26,6 +26,7 @@ class GlobalConfig:
 @dataclass(slots=True)
 class StandardDefinition:
     standard_type_name: str | None = None
+    sql_object_name: str | None = None
     single_attributes: list[str] = field(default_factory=list)
     repeat_attributes: list[str] = field(default_factory=list)
     exclude_attributes: list[str] = field(default_factory=list)
@@ -55,6 +56,7 @@ class SqlExportConfig:
     target_db: str = "sqlserver"
     template_dir: Path = Path("./sql")
     output_dir: Path = Path("./output/sql")
+    file_prefixes: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)

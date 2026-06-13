@@ -130,6 +130,9 @@ class ComparerTests(unittest.TestCase):
                 "  target_db: oracle\n"
                 "  template_dir: ./sql\n"
                 "  output_dir: ./generated_sql\n"
+                "  file_prefixes:\n"
+                "    cabinet: CAB\n"
+                "    folder: FLD\n"
                 "comparison_jobs: []\n",
                 encoding="utf-8",
             )
@@ -138,6 +141,8 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual("oracle", config.sql_export.target_db)
             self.assertEqual((Path(tmp) / "sql").resolve(), config.sql_export.template_dir)
             self.assertEqual((Path(tmp) / "generated_sql").resolve(), config.sql_export.output_dir)
+            self.assertEqual("CAB", config.sql_export.file_prefixes["cabinet"])
+            self.assertEqual("FLD", config.sql_export.file_prefixes["folder"])
 
     def test_export_sql_files_uses_selected_dialects(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -165,107 +170,86 @@ class ComparerTests(unittest.TestCase):
     def test_export_sql_files_expands_folder_custom_types(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            template_dir = root / "sql"
-            (template_dir / "folder").mkdir(parents=True)
-            (template_dir / "folder" / "SQL04_source_dm_folder.sql").write_text(
-                "WHERE c.object_name IN ({{CABINET_LIST}})\n"
-                "  AND d.r_object_type LIKE N'ft\\_%\\_folder' ESCAPE '\\\\'\n",
-                encoding="utf-8",
-            )
-            (template_dir / "folder" / "SQL04_target_dm_folder.sql").write_text(
-                "WHERE c.object_name IN ({{CABINET_LIST}})\n"
-                "  AND d.r_object_type LIKE N'ft[_]%[_]folder'\n",
-                encoding="utf-8",
-            )
-            (template_dir / "folder" / "SQL05_source_dm_folder.sql").write_text("standard source", encoding="utf-8")
-            (template_dir / "folder" / "SQL05_target_dm_folder.sql").write_text("standard target", encoding="utf-8")
             output_dir = root / "generated"
             config = AppConfig(
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                sql_export=SqlExportConfig(template_dir=root / "missing_sql", output_dir=output_dir, file_prefixes={"folder": "FOLDERX"}),
                 comparison_jobs=[JobConfig(name="folder", type="folder", enabled=True)],
                 root_dir=root,
+                standard_definitions={"folder": StandardDefinition(standard_type_name="dm_folder", single_attributes=["r_object_id", "object_name"], repeat_attributes=["authors"])},
                 type_overrides={"folder": {"ft_folder": OverrideDefinition(), "ft_reg_folder": OverrideDefinition()}},
             )
             export_sql_files(config)
             self.assertFalse((output_dir / "source" / "folder" / "SQL04_source_dm_folder.sql").exists())
-            self.assertTrue((output_dir / "source" / "folder" / "SQL04_source_ft_folder.sql").exists())
-            self.assertTrue((output_dir / "target" / "folder" / "SQL04_target_ft_reg_folder.sql").exists())
-            self.assertIn("d.r_object_type = 'ft_folder'", (output_dir / "source" / "folder" / "SQL04_source_ft_folder.sql").read_text(encoding="utf-8"))
-            self.assertIn("d.r_object_type = N'ft_reg_folder'", (output_dir / "target" / "folder" / "SQL04_target_ft_reg_folder.sql").read_text(encoding="utf-8"))
-            self.assertEqual("standard source", (output_dir / "source" / "folder" / "SQL05_source_dm_folder.sql").read_text(encoding="utf-8"))
+            self.assertTrue((output_dir / "source" / "folder" / "FOLDERX_source_ft_folder.sql").exists())
+            self.assertTrue((output_dir / "target" / "folder" / "FOLDERX_target_ft_reg_folder.sql").exists())
+            self.assertIn("d.r_object_type = 'ft_folder'", (output_dir / "source" / "folder" / "FOLDERX_source_ft_folder.sql").read_text(encoding="utf-8"))
+            self.assertIn("d.r_object_type = N'ft_reg_folder'", (output_dir / "target" / "folder" / "FOLDERX_target_ft_reg_folder.sql").read_text(encoding="utf-8"))
+            self.assertIn("FROM dm_folder_sp d", (output_dir / "source" / "folder" / "FOLDERX_source_dm_folder.sql").read_text(encoding="utf-8"))
 
     def test_export_sql_files_expands_cabinet_custom_types(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            template_dir = root / "sql"
-            (template_dir / "cabinet").mkdir(parents=True)
-            (template_dir / "cabinet" / "SQL02_source_dm_cabinet.sql").write_text(
-                "WHERE d.object_name IN ({{CABINET_LIST}})\n"
-                "  AND d.r_object_type = N'dm_cabinet'\n",
-                encoding="utf-8",
-            )
-            (template_dir / "cabinet" / "SQL02_target_dm_cabinet.sql").write_text(
-                "WHERE d.object_name IN ({{CABINET_LIST}})\n"
-                "  AND d.r_object_type = N'dm_cabinet'\n",
-                encoding="utf-8",
-            )
             output_dir = root / "generated"
             config = AppConfig(
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                sql_export=SqlExportConfig(template_dir=root / "missing_sql", output_dir=output_dir, file_prefixes={"cabinet": "CABX"}),
                 comparison_jobs=[JobConfig(name="cabinet", type="cabinet", enabled=True)],
                 root_dir=root,
+                standard_definitions={"cabinet": StandardDefinition(standard_type_name="dm_cabinet", single_attributes=["r_object_id", "object_name"], repeat_attributes=["authors"])},
                 type_overrides={"cabinet": {"ct_main_cabinet": OverrideDefinition(), "ct_reg_cabinet": OverrideDefinition()}},
             )
             export_sql_files(config)
-            self.assertFalse((output_dir / "source" / "cabinet" / "SQL02_source_dm_cabinet.sql").exists())
-            self.assertTrue((output_dir / "source" / "cabinet" / "SQL02_source_ct_main_cabinet.sql").exists())
-            self.assertTrue((output_dir / "target" / "cabinet" / "SQL02_target_ct_reg_cabinet.sql").exists())
-            self.assertIn("d.r_object_type = 'ct_main_cabinet'", (output_dir / "source" / "cabinet" / "SQL02_source_ct_main_cabinet.sql").read_text(encoding="utf-8"))
-            self.assertIn("d.r_object_type = N'ct_reg_cabinet'", (output_dir / "target" / "cabinet" / "SQL02_target_ct_reg_cabinet.sql").read_text(encoding="utf-8"))
+            self.assertTrue((output_dir / "source" / "cabinet" / "CABX_source_dm_cabinet.sql").exists())
+            self.assertTrue((output_dir / "source" / "cabinet" / "CABX_source_ct_main_cabinet.sql").exists())
+            self.assertTrue((output_dir / "target" / "cabinet" / "CABX_target_ct_reg_cabinet.sql").exists())
+            self.assertIn("d.r_object_type = 'ct_main_cabinet'", (output_dir / "source" / "cabinet" / "CABX_source_ct_main_cabinet.sql").read_text(encoding="utf-8"))
+            self.assertIn("d.r_object_type = N'ct_reg_cabinet'", (output_dir / "target" / "cabinet" / "CABX_target_ct_reg_cabinet.sql").read_text(encoding="utf-8"))
 
-    def test_export_sql_files_normalizes_oracle_unicode_literals_and_adds_missing_select_comma(self) -> None:
+    def test_export_sql_files_generates_folder_like_sql_without_template_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            template_dir = root / "sql"
-            (template_dir / "cabinet").mkdir(parents=True)
-            source_template = (
-                "SELECT\n"
-                "    d.r_object_id\n"
-                "FROM dm_cabinet_sp d\n"
-                "LEFT JOIN (\n"
-                "    SELECT\n"
-                "        rp.r_object_id\n"
-                "    FROM dm_cabinet_rp rp\n"
-                "    GROUP BY rp.r_object_id\n"
-                ") rp_agg\n"
-                "  ON rp_agg.r_object_id = d.r_object_id\n"
-                "WHERE d.r_object_type = N'dm_cabinet'\n"
-            )
-            target_template = source_template
-            (template_dir / "cabinet" / "SQL02_source_dm_cabinet.sql").write_text(source_template, encoding="utf-8")
-            (template_dir / "cabinet" / "SQL02_target_dm_cabinet.sql").write_text(target_template, encoding="utf-8")
             output_dir = root / "generated"
             config = AppConfig(
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
-                comparison_jobs=[JobConfig(name="cabinet", type="cabinet", enabled=True)],
+                sql_export=SqlExportConfig(template_dir=root / "missing_sql", output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="cabinet", type="cabinet", enabled=True), JobConfig(name="folder", type="folder", enabled=True)],
                 root_dir=root,
-                standard_definitions={"cabinet": StandardDefinition(standard_type_name="dm_cabinet", single_attributes=["r_object_id", "object_name"], repeat_attributes=[])},
+                standard_definitions={
+                    "cabinet": StandardDefinition(standard_type_name="dm_cabinet", single_attributes=["r_object_id", "object_name"], repeat_attributes=["authors"]),
+                    "folder": StandardDefinition(standard_type_name="dm_folder", single_attributes=["r_object_id", "object_name"], repeat_attributes=["authors"]),
+                },
             )
             export_sql_files(config)
             source_sql = (output_dir / "source" / "cabinet" / "SQL02_source_dm_cabinet.sql").read_text(encoding="utf-8")
+            folder_target_sql = (output_dir / "target" / "folder" / "SQL05_target_dm_folder.sql").read_text(encoding="utf-8")
             self.assertIn("d.r_object_id,", source_sql)
             self.assertIn("d.object_name", source_sql)
+            self.assertIn("FROM dm_cabinet_sp d", source_sql)
             self.assertIn("d.r_object_type = 'dm_cabinet'", source_sql)
-            self.assertNotIn("N'dm_cabinet'", source_sql)
+            self.assertIn("OUTER APPLY", folder_target_sql)
+            self.assertIn("d.r_object_type = N'dm_folder'", folder_target_sql)
+
+    def test_export_sql_files_requires_templates_for_non_generated_jobs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(template_dir=root / "missing_sql", output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="content", type="content", enabled=True)],
+                root_dir=root,
+            )
+            with self.assertRaises(FileNotFoundError):
+                export_sql_files(config)
 
     def test_export_sql_files_rebuilds_document_custom_columns_from_config(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -333,8 +317,8 @@ class ComparerTests(unittest.TestCase):
                 },
             )
             export_sql_files(config)
-            source_sql = (output_dir / "source" / "document" / "SQL09_source_dt_new_document.sql").read_text(encoding="utf-8")
-            target_sql = (output_dir / "target" / "document" / "SQL09_target_dt_new_document.sql").read_text(encoding="utf-8")
+            source_sql = (output_dir / "source" / "document" / "SQL10_source_dt_new_document.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "document" / "SQL10_target_dt_new_document.sql").read_text(encoding="utf-8")
             self.assertIn("TO_CHAR(d.att_parent_date, 'YYYY-MM-DD HH24:MI:SS') AS att_parent_date", source_sql)
             self.assertIn("d.att_new_flag", source_sql)
             self.assertIn("LISTAGG(NULLIF(TRIM(TO_CHAR(rp.att_link_author)), ''), '|')", source_sql)
@@ -388,8 +372,8 @@ class ComparerTests(unittest.TestCase):
                 },
             )
             export_sql_files(config)
-            source_sql = (output_dir / "source" / "document" / "SQL09_source_dt_new_document.sql").read_text(encoding="utf-8")
-            target_sql = (output_dir / "target" / "document" / "SQL09_target_dt_new_document.sql").read_text(encoding="utf-8")
+            source_sql = (output_dir / "source" / "document" / "SQL10_source_dt_new_document.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "document" / "SQL10_target_dt_new_document.sql").read_text(encoding="utf-8")
             self.assertIn("d.att_both", source_sql)
             self.assertNotIn("d.att_target_only_single", source_sql)
             self.assertIn("rp.att_repeat_both", source_sql)
@@ -453,8 +437,8 @@ class ComparerTests(unittest.TestCase):
                 },
             )
             export_sql_files(config)
-            source_sql = (output_dir / "source" / "folder" / "SQL04_source_ft_reg_folder.sql").read_text(encoding="utf-8")
-            target_sql = (output_dir / "target" / "folder" / "SQL04_target_ft_reg_folder.sql").read_text(encoding="utf-8")
+            source_sql = (output_dir / "source" / "folder" / "SQL05_source_ft_reg_folder.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "folder" / "SQL05_target_ft_reg_folder.sql").read_text(encoding="utf-8")
             self.assertIn("d.att_parent_flag", source_sql)
             self.assertIn("d.att_new_flag", source_sql)
             self.assertIn("LISTAGG(NULLIF(TRIM(TO_CHAR(rp.att_parent_repeat)), ''), '|')", source_sql)
@@ -495,8 +479,8 @@ class ComparerTests(unittest.TestCase):
                 type_overrides={"folder": {"ft_folder": OverrideDefinition(custom_single_attributes=["att_both", "att_target_only"], target_only_attributes=["att_target_only"])}} ,
             )
             export_sql_files(config)
-            source_sql = (output_dir / "source" / "folder" / "SQL04_source_ft_folder.sql").read_text(encoding="utf-8")
-            target_sql = (output_dir / "target" / "folder" / "SQL04_target_ft_folder.sql").read_text(encoding="utf-8")
+            source_sql = (output_dir / "source" / "folder" / "SQL05_source_ft_folder.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "folder" / "SQL05_target_ft_folder.sql").read_text(encoding="utf-8")
             self.assertIn("d.att_both", source_sql)
             self.assertNotIn("d.att_target_only", source_sql)
             self.assertIn("d.att_target_only", target_sql)
@@ -544,7 +528,9 @@ class ComparerTests(unittest.TestCase):
         app.config_data = {"global": {}}
         app.standard_attribute_active_job = "document"
         app.standard_type_name_var = type("Var", (), {"get": lambda self: "dm_document"})()
+        app.standard_sql_object_name_var = type("Var", (), {"get": lambda self: "dm_document"})()
         app.standard_type_name_models = {"document": "dm_document", "snapshot": ""}
+        app.standard_sql_object_name_models = {"document": "dm_document", "snapshot": ""}
         app.job_scope_inherited_states = {job_name: {} for job_name in ["document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
         app.job_scope_states = {job_name: {} for job_name in ["document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
         app.job_scope_states["document"] = {
@@ -557,6 +543,7 @@ class ComparerTests(unittest.TestCase):
         }
         app._save_scope_models()
         self.assertEqual("dm_document", app.config_data["global"]["standard_definitions"]["document"]["standard_type_name"])
+        self.assertEqual("dm_document", app.config_data["global"]["standard_definitions"]["document"]["sql_object_name"])
         self.assertEqual(["object_name"], app.config_data["global"]["standard_definitions"]["document"]["single_attributes"])
         self.assertEqual(["authors"], app.config_data["global"]["standard_definitions"]["document"]["repeat_attributes"])
         self.assertEqual(["att_target_only"], app.config_data["global"]["standard_definitions"]["document"]["target_only_attributes"])
@@ -1188,6 +1175,7 @@ class ComparerTests(unittest.TestCase):
                 "  standard_definitions:\n"
                 "    document:\n"
                 "      standard_type_name: dm_document\n"
+                "      sql_object_name: dm_document\n"
                 "      single_attributes:\n"
                 "      - r_object_id\n"
                 "      - object_name\n"
@@ -1230,6 +1218,7 @@ class ComparerTests(unittest.TestCase):
             self.assertFalse(config.type_overrides["document"]["dm_document"].use_as_parent)
             self.assertEqual(["keywords"], config.job_overrides["content"].custom_repeat_attributes)
             self.assertEqual("dm_document", config.standard_definitions["document"].standard_type_name)
+            self.assertEqual("dm_document", config.standard_definitions["document"].sql_object_name)
 
     def test_config_loader_merges_local_jobs_by_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1951,3 +1940,4 @@ class ComparerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

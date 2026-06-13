@@ -8,6 +8,8 @@ from app.models import AppConfig
 
 
 SUPPORTED_DATABASES = {"oracle", "sqlserver"}
+GENERATED_JOB_TYPES = {"cabinet", "folder"}
+MULTI_TYPE_JOB_TYPES = {"document", "cabinet", "folder"}
 
 _TEMPLATE_JOB_BY_DIR = {
     "cabinet": "cabinet",
@@ -18,6 +20,28 @@ _TEMPLATE_JOB_BY_DIR = {
     "legacy_snapshots": "snapshot",
     "snapshot_structure": "snapshot_structure",
     "vd_structure": "vd_structure",
+}
+
+_OUTPUT_DIR_BY_JOB_TYPE = {
+    "cabinet": "cabinet",
+    "content": "content",
+    "d2snapshot": "d2snapshot",
+    "document": "document",
+    "folder": "folder",
+    "snapshot": "legacy_snapshots",
+    "snapshot_structure": "snapshot_structure",
+    "vd_structure": "vd_structure",
+}
+
+_DEFAULT_SQL_FILE_PREFIXES = {
+    "cabinet": "SQL02",
+    "folder": "SQL05",
+    "document": "SQL10",
+    "content": "SQL01",
+    "vd_structure": "SQL06",
+    "snapshot_structure": "SQL08",
+    "d2snapshot": "SQL09",
+    "snapshot": "SQL09",
 }
 
 
@@ -35,14 +59,17 @@ def export_sql_files(config: AppConfig) -> SqlExportResult:
     if target_db not in SUPPORTED_DATABASES:
         raise ValueError(f"Unsupported target_db: {config.sql_export.target_db}")
 
-    template_dir = config.sql_export.template_dir
-    if not template_dir.exists():
-        raise FileNotFoundError(f"SQL template directory not found: {template_dir}")
-
     enabled_jobs = {job.name for job in config.comparison_jobs if job.enabled}
+    template_jobs = enabled_jobs - GENERATED_JOB_TYPES
+    grouped_templates: dict[Path, dict[str, Path]] = {}
+    if template_jobs:
+        template_dir = config.sql_export.template_dir
+        if not template_dir.exists():
+            raise FileNotFoundError(f"SQL template directory not found: {template_dir}")
+        grouped_templates = _group_templates(template_dir, template_jobs)
+
     output_dir = config.sql_export.output_dir
     generated_files: list[Path] = []
-    grouped_templates = _group_templates(template_dir, enabled_jobs)
 
     for relative_path, source_text, target_text in _iter_sql_outputs(config, grouped_templates, source_db, target_db):
         source_output = output_dir / "source" / _with_side_name(relative_path, "source")
@@ -62,6 +89,8 @@ def _iter_sql_outputs(
     source_db: str,
     target_db: str,
 ):
+    yield from _iter_generated_folder_like_outputs(config, source_db, target_db)
+
     folder_custom_types = sorted(config.type_overrides.get("folder", {}).keys())
     cabinet_custom_types = sorted(config.type_overrides.get("cabinet", {}).keys())
     parent_document_type = _parent_override_name(config, "document")
@@ -74,50 +103,25 @@ def _iter_sql_outputs(
         target_text = target_template.read_text(encoding="utf-8")
 
         if relative_path.as_posix() == "cabinet/SQL02_{side}_dm_cabinet.sql" and cabinet_custom_types:
-            for object_type in cabinet_custom_types:
-                yield (
-                    relative_path.with_name(relative_path.name.replace("dm_cabinet", object_type)),
-                    _augment_folder_like_sql(config, "cabinet", object_type, _replace_object_type_equals_condition(source_text, object_type, source_db), source_db, "source"),
-                    _augment_folder_like_sql(config, "cabinet", object_type, _replace_object_type_equals_condition(target_text, object_type, target_db), target_db, "target"),
-                )
             continue
 
         if relative_path.as_posix() == "folder/SQL04_{side}_dm_folder.sql" and folder_custom_types:
-            for object_type in folder_custom_types:
-                yield (
-                    relative_path.with_name(relative_path.name.replace("dm_folder", object_type)),
-                    _augment_folder_like_sql(config, "folder", object_type, _replace_folder_object_type_condition(source_text, object_type, source_db), source_db, "source"),
-                    _augment_folder_like_sql(config, "folder", object_type, _replace_folder_object_type_condition(target_text, object_type, target_db), target_db, "target"),
-                )
             continue
 
         document_object_type = _object_type_from_template_name(relative_path.name)
         if relative_path.parent.as_posix() == "document" and document_object_type and document_object_type != "dm_document":
             emitted_document_custom_types.add(document_object_type)
             yield (
-                relative_path,
+                _template_output_relative_path(config, relative_path, document_object_type),
                 _render_document_sql(config, document_object_type, source_text, source_db, document_object_type, "source"),
                 _render_document_sql(config, document_object_type, target_text, target_db, document_object_type, "target"),
             )
             continue
 
-        if relative_path.as_posix() == "cabinet/SQL02_{side}_dm_cabinet.sql":
-            yield (
-                relative_path,
-                _augment_folder_like_sql(config, "cabinet", "dm_cabinet", source_text, source_db, "source"),
-                _augment_folder_like_sql(config, "cabinet", "dm_cabinet", target_text, target_db, "target"),
-            )
+        if relative_path.parts and relative_path.parts[0] in GENERATED_JOB_TYPES:
             continue
 
-        if relative_path.as_posix() == "folder/SQL05_{side}_dm_folder.sql":
-            yield (
-                relative_path,
-                _augment_folder_like_sql(config, "folder", "dm_folder", source_text, source_db, "source"),
-                _augment_folder_like_sql(config, "folder", "dm_folder", target_text, target_db, "target"),
-            )
-            continue
-
-        yield relative_path, source_text, target_text
+        yield _template_output_relative_path(config, relative_path, document_object_type), source_text, target_text
 
     for object_type in sorted(config.type_overrides.get("document", {}).keys()):
         if object_type in emitted_document_custom_types:
@@ -129,7 +133,7 @@ def _iter_sql_outputs(
         source_text = source_template.read_text(encoding="utf-8")
         target_text = target_template.read_text(encoding="utf-8")
         yield (
-            Path("document") / f"SQL09_{{side}}_{object_type}.sql",
+            _sql_output_relative_path(config, "document", object_type),
             _render_document_sql(config, object_type, source_text, source_db, template_key, "source"),
             _render_document_sql(config, object_type, target_text, target_db, template_key, "target"),
         )
@@ -152,6 +156,66 @@ def _group_templates(template_dir: Path, enabled_jobs: set[str]) -> dict[Path, d
     if missing:
         raise ValueError(f"SQL templates missing dialect pair: {', '.join(missing)}")
     return grouped
+
+
+def _iter_generated_folder_like_outputs(config: AppConfig, source_db: str, target_db: str):
+    enabled_job_types = {job.type for job in config.comparison_jobs if job.enabled}
+    if "cabinet" in enabled_job_types:
+        standard_type = _standard_type_name(config, "cabinet", "dm_cabinet")
+        yield (
+            _sql_output_relative_path(config, "cabinet", standard_type),
+            _render_folder_like_sql(config, "cabinet", standard_type, source_db, "source"),
+            _render_folder_like_sql(config, "cabinet", standard_type, target_db, "target"),
+        )
+        for object_type in sorted(config.type_overrides.get("cabinet", {}).keys()):
+            yield (
+                _sql_output_relative_path(config, "cabinet", object_type),
+                _render_folder_like_sql(config, "cabinet", object_type, source_db, "source"),
+                _render_folder_like_sql(config, "cabinet", object_type, target_db, "target"),
+            )
+    if "folder" in enabled_job_types:
+        standard_type = _standard_type_name(config, "folder", "dm_folder")
+        yield (
+            _sql_output_relative_path(config, "folder", standard_type),
+            _render_folder_like_sql(config, "folder", standard_type, source_db, "source"),
+            _render_folder_like_sql(config, "folder", standard_type, target_db, "target"),
+        )
+        for object_type in sorted(config.type_overrides.get("folder", {}).keys()):
+            yield (
+                _sql_output_relative_path(config, "folder", object_type),
+                _render_folder_like_sql(config, "folder", object_type, source_db, "source"),
+                _render_folder_like_sql(config, "folder", object_type, target_db, "target"),
+            )
+
+
+def _standard_type_name(config: AppConfig, job_type: str, fallback: str) -> str:
+    standard = config.standard_definitions.get(job_type)
+    return standard.standard_type_name if standard and standard.standard_type_name else fallback
+
+
+def _sql_output_relative_path(config: AppConfig, job_type: str, object_type: str) -> Path:
+    prefix = config.sql_export.file_prefixes.get(job_type) or _DEFAULT_SQL_FILE_PREFIXES.get(job_type, "SQL")
+    output_dir_name = _OUTPUT_DIR_BY_JOB_TYPE.get(job_type, job_type)
+    return Path(output_dir_name) / f"{prefix}_{{side}}_{object_type}.sql"
+
+
+def _template_output_relative_path(config: AppConfig, relative_path: Path, object_type: str | None) -> Path:
+    job_type = _TEMPLATE_JOB_BY_DIR.get(relative_path.parent.name)
+    if not job_type:
+        return relative_path
+    resolved_object_name = _resolved_sql_object_name(config, job_type, object_type)
+    if not resolved_object_name:
+        return relative_path
+    return _sql_output_relative_path(config, job_type, resolved_object_name)
+
+
+def _resolved_sql_object_name(config: AppConfig, job_type: str, object_type: str | None) -> str | None:
+    if job_type in MULTI_TYPE_JOB_TYPES:
+        return object_type
+    standard = config.standard_definitions.get(job_type)
+    if standard and standard.sql_object_name:
+        return standard.sql_object_name
+    return object_type
 
 
 def _with_side_name(path_or_name: Path | str, side: str) -> Path | str:
@@ -345,6 +409,110 @@ def _augment_folder_like_sql(config: AppConfig, job_type: str, object_type: str,
     rendered = _insert_single_attributes(sql_text, missing_single, dialect)
     rendered = _insert_repeat_attributes(rendered, missing_repeat, dialect, sqlserver_order_by_folder_id=True)
     return rendered
+
+
+def _render_folder_like_sql(config: AppConfig, job_type: str, object_type: str, dialect: str, side: str) -> str:
+    single_attrs, repeat_attrs = _resolved_folder_like_attributes(config, job_type, object_type, side)
+    single_block = ",\n".join(f"    {expr}" for expr in _build_folder_like_single_attribute_expressions(single_attrs))
+    repeat_block = ",\n\n".join(
+        f"        {expr}" for expr in _build_repeat_attribute_expressions(repeat_attrs, dialect, sqlserver_order_by_folder_id=True)
+    )
+    if job_type == "cabinet":
+        return _render_cabinet_sql(single_block, repeat_block, object_type, dialect)
+    return _render_folder_sql(single_block, repeat_block, object_type, dialect)
+
+
+def _build_folder_like_single_attribute_expressions(attributes: list[str]) -> list[str]:
+    return [f"d.{attr}" for attr in attributes]
+
+
+def _render_cabinet_sql(single_block: str, repeat_block: str, object_type: str, dialect: str) -> str:
+    object_type_literal = _sql_string_literal(object_type, dialect)
+    if dialect == "oracle":
+        return (
+            "SELECT\n"
+            f"{single_block}"
+            "\n\nFROM dm_cabinet_sp d\n\n"
+            "LEFT JOIN (\n"
+            "    SELECT\n"
+            "        rp.r_object_id,\n\n"
+            f"{repeat_block}\n\n"
+            "    FROM dm_cabinet_rp rp\n"
+            "    GROUP BY rp.r_object_id\n"
+            ") rp_agg\n"
+            "  ON rp_agg.r_object_id = d.r_object_id\n\n"
+            "WHERE d.object_name IN ({{CABINET_LIST}})\n"
+            f"  AND d.r_object_type = {object_type_literal}\n"
+            "  AND d.i_is_deleted = 0\n"
+            "  AND d.i_has_folder = 1\n\n"
+            "ORDER BY d.object_name DESC\n"
+        )
+    return (
+        "SELECT\n"
+        f"{single_block}"
+        "\n\nFROM dm_cabinet_sp d\n\n"
+        "OUTER APPLY (\n"
+        "    SELECT\n"
+        f"{repeat_block}\n\n"
+        "    FROM dm_cabinet_rp rp\n"
+        "    WHERE rp.r_object_id = d.r_object_id\n"
+        ") rp_agg\n\n"
+        "WHERE d.object_name IN ({{CABINET_LIST}})\n"
+        f"  AND d.r_object_type = {object_type_literal}\n"
+        "  AND d.i_is_deleted = 0\n"
+        "  AND d.i_has_folder = 1\n\n"
+        "ORDER BY d.object_name DESC;\n"
+    )
+
+
+def _render_folder_sql(single_block: str, repeat_block: str, object_type: str, dialect: str) -> str:
+    object_type_literal = _sql_string_literal(object_type, dialect)
+    if dialect == "oracle":
+        return (
+            "SELECT\n"
+            f"{single_block}"
+            "\n\nFROM dm_folder_sp d\n\n"
+            "JOIN dm_cabinet_sp c\n"
+            "  ON d.i_cabinet_id = c.r_object_id\n\n"
+            "LEFT JOIN (\n"
+            "    SELECT\n"
+            "        rp.r_object_id,\n\n"
+            f"{repeat_block}\n\n"
+            "    FROM dm_folder_rp rp\n"
+            "    GROUP BY rp.r_object_id\n"
+            ") rp_agg\n"
+            "  ON rp_agg.r_object_id = d.r_object_id\n\n"
+            "WHERE c.object_name IN ({{CABINET_LIST}})\n"
+            f"  AND d.r_object_type = {object_type_literal}\n"
+            "  AND d.i_is_deleted = 0\n"
+            "  AND c.i_has_folder = 1\n"
+            "  AND c.i_is_deleted = 0\n\n"
+            "ORDER BY d.object_name DESC\n"
+        )
+    return (
+        "SELECT\n"
+        f"{single_block}"
+        "\n\nFROM dm_folder_sp d\n"
+        "JOIN dm_cabinet_sp c\n"
+        "  ON d.i_cabinet_id = c.r_object_id\n\n"
+        "OUTER APPLY (\n"
+        "    SELECT\n"
+        f"{repeat_block}\n\n"
+        "    FROM dm_folder_rp rp\n"
+        "    WHERE rp.r_object_id = d.r_object_id\n"
+        ") rp_agg\n\n"
+        "WHERE c.object_name IN ({{CABINET_LIST}})\n"
+        f"  AND d.r_object_type = {object_type_literal}\n"
+        "  AND d.i_is_deleted = 0\n"
+        "  AND c.i_has_folder = 1\n"
+        "  AND c.i_is_deleted = 0\n\n"
+        "ORDER BY d.object_name DESC;\n"
+    )
+
+
+def _sql_string_literal(value: str, dialect: str) -> str:
+    escaped = value.replace("'", "''")
+    return f"'{escaped}'" if dialect == "oracle" else f"N'{escaped}'"
 
 
 def _resolved_folder_like_attributes(config: AppConfig, job_type: str, object_type: str, side: str) -> tuple[list[str], list[str]]:

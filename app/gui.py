@@ -26,6 +26,7 @@ class ComparisonToolApp:
         self.config_path = Path(default_config_path()).resolve()
         self.config_data: dict = {}
         self.path_vars: dict[str, tk.StringVar] = {}
+        self.sql_file_prefix_vars: dict[str, tk.StringVar] = {}
         self.job_enabled_vars: dict[str, tk.BooleanVar] = {}
         self.job_exclude_widgets: dict[str, tk.Text] = {}
         self.job_multi_standard_widgets: dict[str, tk.Text] = {}
@@ -54,10 +55,12 @@ class ComparisonToolApp:
         self.job_parent_scope_checks: dict[str, ttk.Checkbutton] = {}
         self.standard_attribute_models: dict[str, list[str]] = {}
         self.standard_type_name_models: dict[str, str] = {}
+        self.standard_sql_object_name_models: dict[str, str] = {}
         self.standard_attribute_view: ttk.Treeview | None = None
         self.standard_attribute_type_var = tk.StringVar(value="キャビネット")
         self.standard_attribute_active_job = "cabinet"
         self.standard_type_name_var = tk.StringVar(value="")
+        self.standard_sql_object_name_var = tk.StringVar(value="")
         self.display_mode_var = tk.StringVar(value="diff_only")
         self.sql_export_source_db_var = tk.StringVar(value="oracle")
         self.sql_export_target_db_var = tk.StringVar(value="sqlserver")
@@ -154,6 +157,8 @@ class ComparisonToolApp:
             self._build_job_path_group(group, job_name)
 
     def _build_job_path_group(self, frame: ttk.LabelFrame, job_name: str) -> None:
+        sql_prefix_var = tk.StringVar()
+        self.sql_file_prefix_vars[job_name] = sql_prefix_var
         if job_name in MULTI_FILE_JOB_NAMES:
             source_dir_var = tk.StringVar()
             target_dir_var = tk.StringVar()
@@ -173,6 +178,8 @@ class ComparisonToolApp:
             ttk.Label(frame, text="対象CSVファイル条件").grid(row=2, column=0, sticky="w", pady=4)
             ttk.Entry(frame, textvariable=csv_condition_var).grid(row=2, column=1, columnspan=2, sticky="ew", padx=8)
             ttk.Label(frame, text="glob形式。空欄時は *.csv、例: SQL0*_*.csv").grid(row=3, column=1, columnspan=2, sticky="w", padx=8)
+            ttk.Label(frame, text="SQLファイル名プレフィックス").grid(row=4, column=0, sticky="w", pady=4)
+            ttk.Entry(frame, textvariable=sql_prefix_var).grid(row=4, column=1, columnspan=2, sticky="ew", padx=8)
             return
 
         detail_var = tk.StringVar()
@@ -191,6 +198,8 @@ class ComparisonToolApp:
 
         ttk.Label(frame, text="移行先ファイル名").grid(row=2, column=0, sticky="w", pady=4)
         ttk.Entry(frame, textvariable=target_var).grid(row=2, column=1, columnspan=2, sticky="ew", padx=8)
+        ttk.Label(frame, text="SQLファイル名プレフィックス").grid(row=3, column=0, sticky="w", pady=4)
+        ttk.Entry(frame, textvariable=sql_prefix_var).grid(row=3, column=1, columnspan=2, sticky="ew", padx=8)
 
     def _build_jobs_section(self, frame: ttk.LabelFrame) -> None:
         for index, job_name in enumerate(JOB_NAMES):
@@ -229,8 +238,10 @@ class ComparisonToolApp:
         selector.bind("<<ComboboxSelected>>", lambda _event: self._on_standard_attribute_job_changed())
         ttk.Label(controls, text="標準タイプ名").grid(row=0, column=2, sticky="w", padx=(16, 0))
         ttk.Entry(controls, textvariable=self.standard_type_name_var, width=24).grid(row=0, column=3, sticky="w", padx=8)
-        ttk.Button(controls, text="追加", command=self._add_standard_attribute).grid(row=0, column=4, padx=(8, 4))
-        ttk.Button(controls, text="削除", command=self._remove_standard_attribute).grid(row=0, column=5)
+        ttk.Label(controls, text="SQLタイプ名").grid(row=0, column=4, sticky="w", padx=(16, 0))
+        ttk.Entry(controls, textvariable=self.standard_sql_object_name_var, width=24).grid(row=0, column=5, sticky="w", padx=8)
+        ttk.Button(controls, text="追加", command=self._add_standard_attribute).grid(row=0, column=6, padx=(8, 4))
+        ttk.Button(controls, text="削除", command=self._remove_standard_attribute).grid(row=0, column=7)
 
         tree = ttk.Treeview(frame, columns=("attribute_name",), show="headings", height=18, selectmode="extended")
         tree.heading("attribute_name", text="属性名")
@@ -548,10 +559,12 @@ class ComparisonToolApp:
         self.display_mode_var.set(self._get_nested(["output", "display_mode"], "diff_only"))
         self.sql_export_source_db_var.set(str(self._get_nested(["sql_export", "source_db"], "oracle") or "oracle").lower())
         self.sql_export_target_db_var.set(str(self._get_nested(["sql_export", "target_db"], "sqlserver") or "sqlserver").lower())
+        sql_file_prefixes = (self._get_nested(["sql_export", "file_prefixes"], {}) or {})
         self._load_standard_attribute_models()
         self._load_scope_models()
         jobs_by_name = {job["name"]: job for job in self.config_data.get("comparison_jobs", [])}
         for job_name in JOB_NAMES:
+            self.sql_file_prefix_vars[job_name].set(str(sql_file_prefixes.get(job_name, "")))
             job = jobs_by_name.get(job_name, {})
             if job_name in MULTI_FILE_JOB_NAMES:
                 source_dir, target_dir, csv_condition = self._split_multi_file_job_paths(job_name, job)
@@ -590,6 +603,13 @@ class ComparisonToolApp:
         self.config_data.setdefault("sql_export", {})["output_dir"] = self._normalize_full_path(self.path_vars["sql_export.output_dir"].get().strip(), True)
         self.config_data.setdefault("sql_export", {})["source_db"] = self.sql_export_source_db_var.get().strip().lower() or "oracle"
         self.config_data.setdefault("sql_export", {})["target_db"] = self.sql_export_target_db_var.get().strip().lower() or "sqlserver"
+        file_prefixes = self.config_data.setdefault("sql_export", {}).setdefault("file_prefixes", {})
+        for job_name in JOB_NAMES:
+            prefix = self.sql_file_prefix_vars[job_name].get().strip()
+            if prefix:
+                file_prefixes[job_name] = prefix
+            else:
+                file_prefixes.pop(job_name, None)
         self._save_current_scope_states()
         self._save_standard_attribute_models()
         self._save_scope_models()
@@ -1016,6 +1036,7 @@ class ComparisonToolApp:
         for job_name in JOB_NAMES:
             item = raw.get(job_name, {}) or {}
             self.standard_type_name_models[job_name] = str(item.get("standard_type_name", "") or "")
+            self.standard_sql_object_name_models[job_name] = str(item.get("sql_object_name", "") or "")
             self.standard_attribute_models[job_name] = self._sorted_unique(
                 [*list(item.get("single_attributes", []) or []), *list(item.get("repeat_attributes", []) or [])]
             )
@@ -1089,6 +1110,7 @@ class ComparisonToolApp:
 
     def _save_scope_models(self) -> None:
         self.standard_type_name_models[self.standard_attribute_active_job] = self.standard_type_name_var.get().strip()
+        self.standard_sql_object_name_models[self.standard_attribute_active_job] = self.standard_sql_object_name_var.get().strip()
         global_data = self.config_data.setdefault("global", {})
         standard_definitions: dict[str, dict] = {}
         type_overrides: dict[str, dict] = {}
@@ -1098,6 +1120,7 @@ class ComparisonToolApp:
             standard_state = states.get("standard", self._build_scope_state([], [], [], [], []))
             standard_definitions[job_name] = {
                 "standard_type_name": self.standard_type_name_models.get(job_name, "").strip() or None,
+                "sql_object_name": self.standard_sql_object_name_models.get(job_name, "").strip() or None,
                 "single_attributes": list(standard_state["single"]),
                 "repeat_attributes": list(standard_state["repeat"]),
                 "exclude_attributes": list(standard_state["exclude"]),
@@ -1402,11 +1425,13 @@ class ComparisonToolApp:
         current_job = self._job_name_from_display_name(self.standard_attribute_type_var.get())
         self.standard_attribute_active_job = current_job
         self.standard_type_name_var.set(self.standard_type_name_models.get(current_job, ""))
+        self.standard_sql_object_name_var.set(self.standard_sql_object_name_models.get(current_job, ""))
         values = self.standard_attribute_models.get(current_job, [])
         self._refresh_attribute_table(self.standard_attribute_view, values)
 
     def _on_standard_attribute_job_changed(self) -> None:
         self.standard_type_name_models[self.standard_attribute_active_job] = self.standard_type_name_var.get().strip()
+        self.standard_sql_object_name_models[self.standard_attribute_active_job] = self.standard_sql_object_name_var.get().strip()
         self._refresh_standard_attribute_view()
 
     def _add_standard_attribute(self) -> None:
@@ -1740,6 +1765,8 @@ class ComparisonToolApp:
         self.display_mode_var.set("diff_only")
         self.sql_export_source_db_var.set("oracle")
         self.sql_export_target_db_var.set("sqlserver")
+        for var in self.sql_file_prefix_vars.values():
+            var.set("")
         for widget in self.job_exclude_widgets.values():
             self._set_text_lines(widget, [])
         for widget in self.job_multi_standard_widgets.values():
@@ -1778,8 +1805,10 @@ class ComparisonToolApp:
         for job_name in JOB_NAMES:
             self.standard_attribute_models[job_name] = []
             self.standard_type_name_models[job_name] = ""
+            self.standard_sql_object_name_models[job_name] = ""
         self.standard_attribute_active_job = "cabinet"
         self.standard_type_name_var.set("")
+        self.standard_sql_object_name_var.set("")
         if self.standard_attribute_view is not None:
             self._refresh_attribute_table(self.standard_attribute_view, [])
 

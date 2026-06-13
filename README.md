@@ -1,11 +1,13 @@
 # 属性比較ツール
 
-設計書 `属性比較ツール_基本設計書.docx` に沿って作成した、CSV ベースの属性比較 CLI です。
+Documentum 抽出 CSV を比較し、移行元 / 移行先の一致状況、差異、欠落、警告を出力するツールです。
+
+CLI と GUI の両方を持ち、比較設定、SQL 出力、結果確認までを同じ設定体系で扱います。
 
 ## 実行
 
 ```powershell
-python main.py -c compare_config.yaml
+python main.py -c config\compare_config.local.yaml
 ```
 
 ## GUI起動
@@ -14,39 +16,93 @@ python main.py -c compare_config.yaml
 python gui.py
 ```
 
-- 入出力ファイル / フォルダ選択
-- 処理対象の ON / OFF
-- ジョブ別の除外属性、複数値属性、属性マッピング編集
-- CSVヘッダ候補の読み込み
-- 属性マッピングの表形式編集
-- 設定保存、実行ログ表示、比較実行
+## 主な機能
+
+- ジョブ単位の比較実行
+- 標準タイプ / カスタムタイプ / 親タイプを持つ属性設定
+- 比較対象外属性、マッピング、移行先追加属性の管理
+- Documentum Dump からの属性候補読込
+- SQL テンプレートからの source / target SQL 出力
+- result / error / warning / summary の CSV 出力
+
+## 対象ジョブ
+
+- cabinet
+- folder
+- document
+- content
+- d2snapshot
+- snapshot
+- vd_structure
+- snapshot_structure
+
+`cabinet / folder / document` は複数 type を持つ job です。
+
+## 設定ファイル
+
+- `config/compare_config.yaml`
+  - 製品標準
+  - 標準タイプ名
+  - 標準属性
+  - 標準の比較対象外
+  - 標準のマッピング
+- `config/compare_config.local.yaml`
+  - 実行環境依存設定
+  - パス
+  - カスタムタイプ
+  - 親タイプ
+  - job override
+
+## 現在の主要仕様
+
+- `document / cabinet / folder`
+  - `標準` とカスタムタイプを持つ
+  - カスタムタイプは親タイプを 1 つだけ持てる
+- `content / d2snapshot / snapshot / vd_structure / snapshot_structure`
+  - 単一 type 前提
+- SQL 出力ファイル名
+  - `<プレフィックス>_<source|target>_<タイプ名>.sql`
+  - 複数 type job の `タイプ名`
+    - 標準タイプ: `standard_type_name`
+    - カスタムタイプ: `type_overrides` の key
+    - 親タイプ: 親指定された type 名をそのまま使う
+  - 単一 type job の `タイプ名`
+    - `global.standard_definitions.<job>.sql_object_name`
+- `result.csv`
+  - 非マッピング属性: `sre_<属性名>` / `tgt_<属性名>`
+  - マッピング属性: `sre_<マッピング名>_<移行元属性名>` / `tgt_<マッピング名>_<移行先属性名>`
+  - 列順は `sre_A, tgt_A, sre_B, tgt_B`
+- `ref_` 列
+  - 比較対象外だが確認用に result.csv へ出す参照列
 
 ## 主な構成
 
 - `app/config_loader.py`
-  - YAML 設定読込
-- `app/idcorr_loader.py`
-  - `idcorr.csv` 読込
+  - base/local 設定読込とマージ
+- `app/gui.py`
+  - GUI 設定編集
+- `app/cli.py`
+  - 実行制御
 - `app/standard_compare.py`
-  - Document / Cabinet / Folder 比較
+  - cabinet / folder / document / d2snapshot / snapshot 比較
 - `app/content_compare.py`
-  - Content 比較
+  - content 比較
 - `app/vd_structure_compare.py`
   - VD 構造比較
+- `app/snapshot_structure_compare.py`
+  - snapshot 構造比較
+- `app/sql_export.py`
+  - SQL 出力
 - `app/result_writer.py`
-  - result / error / summary / attribute_summary 出力
+  - 結果出力
 
 ## 入出力
 
-- 入力例は `input/` 配下にサンプルを配置済みです。
-- 出力は `output/` 配下に作成されます。
+- 入力例は `input/` 配下
+- SQL テンプレートは `sql/` 配下
+- 出力は `output/` 配下
 
-## 補足
-
-- 現在は DuckDB と PyYAML を利用しています。
-- `compare_config.yaml` ではジョブごとに `exclude_attributes`、`multi_value_attributes`、`attribute_mappings` を上書きできます。
-- Document / Cabinet / Folder は既定値を持ち、設定側の値を追加・上書きする形で反映します。
-- 実データを適用する際は、まず CSV ヘッダを確認して設定ファイル側の列定義を確定してください。
+詳細仕様は [docs/仕様書.md](/abs/path/C:/Users/YusukeOikawa/PycharmProjects/attribute_comparison_checker/docs/仕様書.md) を参照してください。
 
 ## コミットメッセージ規約
 
