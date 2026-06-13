@@ -2,7 +2,7 @@ SELECT
     /* ===== 基本属性 ===== */
     d.r_object_id,
     d.r_object_type,
-    rp_agg.folder_name,
+    rp_agg.object_name,
     d.object_name,
 
     rp_agg.r_version_label,
@@ -182,7 +182,7 @@ LEFT JOIN (
             WITHIN GROUP (ORDER BY rp.i_folder_id) AS i_folder_id,
 
         LISTAGG(NULLIF(TRIM(TO_CHAR(f.object_name)), ''), '|')
-            WITHIN GROUP (ORDER BY rp.i_folder_id) AS folder_name,
+            WITHIN GROUP (ORDER BY rp.i_folder_id) AS object_name,
 
         LISTAGG(NULLIF(TRIM(TO_CHAR(rp.i_retainer_id)), ''), '|')
             WITHIN GROUP (ORDER BY rp.i_retainer_id) AS i_retainer_id,

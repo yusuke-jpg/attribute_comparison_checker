@@ -54,7 +54,6 @@ class OutputConfig:
 class SqlExportConfig:
     source_db: str = "oracle"
     target_db: str = "sqlserver"
-    template_dir: Path = Path("./sql")
     output_dir: Path = Path("./output/sql")
     file_prefixes: dict[str, str] = field(default_factory=dict)
 

@@ -8,435 +8,464 @@ global:
       sort_items: true
       keep_duplicate_count: true
   standard_definitions:
-    document:
-      standard_type_name: dm_document
+    cabinet:
+      standard_type_name: dm_cabinet
+      sql_object_name: dm_cabinet
       single_attributes:
-      - r_object_id
-      - object_name
-      - title
-      - subject
-      - resolution_label
-      - owner_name
-      - owner_permit
-      - group_name
-      - group_permit
-      - world_permit
-      - log_entry
+      - a_application_type
+      - a_archive
+      - a_category
+      - a_compound_architecture
+      - a_content_type
+      - a_controlling_app
+      - a_full_text
+      - a_is_hidden
+      - a_is_signed
+      - a_is_template
+      - a_last_review_date
+      - a_link_resolved
+      - a_retention_date
+      - a_special_app
+      - a_status
+      - a_storage_type
       - acl_domain
       - acl_name
-      - language_code
+      - group_name
+      - group_permit
+      - i_antecedent_id
+      - i_branch_cnt
+      - i_cabinet_id
+      - i_chronicle_id
+      - i_contents_id
+      - i_direct_dsc
+      - i_has_folder
+      - i_is_deleted
+      - i_is_reference
+      - i_is_replica
+      - i_latest_flag
+      - i_partition
+      - i_reference_cnt
+      - i_retain_until
+      - i_vstamp
       - is_private
-      - r_object_type
-      - r_creation_date
-      - r_modify_date
-      - r_modifier
+      - language_code
+      - log_entry
+      - object_name
+      - owner_name
+      - owner_permit
       - r_access_date
+      - r_alias_set_id
+      - r_assembled_from_id
+      - r_content_size
+      - r_creation_date
+      - r_creator_name
+      - r_current_state
+      - r_frozen_flag
+      - r_frzn_assembly_cnt
+      - r_full_content_size
+      - r_has_events
+      - r_has_frzn_assembly
+      - r_immutable_flag
+      - r_is_public
+      - r_is_virtual_doc
       - r_link_cnt
       - r_link_high_cnt
-      - r_frzn_assembly_cnt
-      - r_has_frzn_assembly
-      - r_is_virtual_doc
-      - r_page_cnt
-      - r_content_size
-      - r_lock_owner
       - r_lock_date
       - r_lock_machine
-      - r_immutable_flag
-      - r_frozen_flag
-      - r_has_events
-      - r_creator_name
-      - r_is_public
+      - r_lock_owner
+      - r_modifier
+      - r_modify_date
+      - r_object_id
+      - r_object_type
+      - r_page_cnt
       - r_policy_id
       - r_resume_state
-      - r_current_state
-      - r_alias_set_id
-      - r_full_content_size
-      - r_folder_path
-      - a_application_type
-      - a_status
-      - a_is_hidden
-      - a_retention_date
-      - a_archive
-      - a_compound_architecture
-      - a_link_resolved
-      - a_content_type
-      - a_full_text
-      - a_storage_type
-      - a_special_app
-      - a_category
-      - a_is_template
-      - a_controlling_app
-      - a_is_signed
-      - a_last_review_date
-      - i_is_deleted
-      - i_reference_cnt
-      - i_has_folder
-      - i_contents_id
-      - i_cabinet_id
-      - i_antecedent_id
-      - i_chronicle_id
-      - i_latest_flag
-      - i_branch_cnt
-      - i_direct_dsc
-      - i_is_reference
-      - i_retain_until
-      - i_partition
-      - i_is_replica
-      - i_vstamp
-      - i_ancestor_id
+      - resolution_label
+      - subject
+      - title
+      - world_permit
       repeat_attributes:
-      - authors
-      - keywords
-      - r_composite_id
-      - r_composite_label
-      - r_component_label
-      - r_order_no
-      - r_version_label
-      - r_aspect_name
       - a_effective_date
-      - a_expiration_date
-      - a_publish_formats
-      - a_effective_label
       - a_effective_flag
+      - a_effective_label
+      - a_expiration_date
       - a_extended_properties
+      - a_publish_formats
+      - authors
+      - i_ancestor_id
       - i_folder_id
       - i_retainer_id
+      - keywords
+      - r_aspect_name
+      - r_component_label
+      - r_composite_id
+      - r_composite_label
+      - r_folder_path
+      - r_order_no
+      - r_version_label
       exclude_attributes:
+      - r_creator_name
+      - r_modifier
+      - r_object_id
+      attribute_mappings: []
+      target_only_attributes: []
+    folder:
+      standard_type_name: dm_folder
+      sql_object_name: dm_folder
+      single_attributes:
+      - a_application_type
+      - a_archive
+      - a_category
+      - a_compound_architecture
+      - a_content_type
+      - a_controlling_app
+      - a_full_text
+      - a_is_hidden
+      - a_is_signed
+      - a_is_template
+      - a_last_review_date
+      - a_link_resolved
+      - a_retention_date
+      - a_special_app
+      - a_status
+      - a_storage_type
+      - acl_domain
+      - acl_name
+      - group_name
+      - group_permit
+      - i_antecedent_id
+      - i_branch_cnt
+      - i_cabinet_id
+      - i_chronicle_id
       - i_contents_id
+      - i_direct_dsc
+      - i_has_folder
+      - i_is_deleted
+      - i_is_reference
+      - i_is_replica
+      - i_latest_flag
+      - i_partition
+      - i_reference_cnt
+      - i_retain_until
+      - i_vstamp
+      - language_code
+      - log_entry
+      - object_name
+      - owner_name
+      - owner_permit
+      - r_access_date
+      - r_alias_set_id
+      - r_assembled_from_id
+      - r_content_size
+      - r_creation_date
+      - r_creator_name
+      - r_current_state
+      - r_frozen_flag
+      - r_frzn_assembly_cnt
+      - r_full_content_size
+      - r_has_events
+      - r_has_frzn_assembly
+      - r_immutable_flag
+      - r_is_public
+      - r_is_virtual_doc
+      - r_link_cnt
+      - r_link_high_cnt
+      - r_lock_date
+      - r_lock_machine
+      - r_lock_owner
+      - r_modifier
+      - r_modify_date
+      - r_object_id
+      - r_object_type
+      - r_page_cnt
+      - r_policy_id
+      - r_resume_state
+      - resolution_label
+      - subject
+      - title
+      - world_permit
+      repeat_attributes:
+      - a_effective_date
+      - a_effective_flag
+      - a_effective_label
+      - a_expiration_date
+      - a_extended_properties
+      - a_publish_formats
+      - authors
+      - i_ancestor_id
+      - i_folder_id
+      - i_retainer_id
+      - keywords
+      - r_aspect_name
+      - r_component_label
+      - r_composite_id
+      - r_composite_label
+      - r_folder_path
+      - r_order_no
+      - r_version_label
+      exclude_attributes:
+      - r_creator_name
+      - r_modifier
+      - r_object_id
+      attribute_mappings: []
+      target_only_attributes: []
+    document:
+      standard_type_name: dm_document
+      sql_object_name: dm_document
+      single_attributes:
+      - a_application_type
+      - a_archive
+      - a_category
+      - a_compound_architecture
+      - a_content_type
+      - a_controlling_app
+      - a_full_text
+      - a_is_hidden
+      - a_is_signed
+      - a_is_template
+      - a_last_review_date
+      - a_link_resolved
+      - a_retention_date
+      - a_special_app
+      - a_status
+      - a_storage_type
+      - acl_domain
+      - acl_name
+      - group_name
+      - group_permit
+      - i_antecedent_id
+      - i_branch_cnt
+      - i_cabinet_id
+      - i_chronicle_id
+      - i_contents_id
+      - i_direct_dsc
+      - i_has_folder
+      - i_is_deleted
+      - i_is_reference
+      - i_is_replica
+      - i_latest_flag
+      - i_partition
+      - i_reference_cnt
+      - i_retain_until
+      - i_vstamp
+      - language_code
+      - log_entry
+      - object_name
+      - owner_name
+      - owner_permit
+      - r_access_date
+      - r_alias_set_id
+      - r_assembled_from_id
+      - r_content_size
+      - r_creation_date
+      - r_creator_name
+      - r_current_state
+      - r_frozen_flag
+      - r_frzn_assembly_cnt
+      - r_full_content_size
+      - r_has_events
+      - r_has_frzn_assembly
+      - r_immutable_flag
+      - r_is_public
+      - r_is_virtual_doc
+      - r_link_cnt
+      - r_link_high_cnt
+      - r_lock_date
+      - r_lock_machine
+      - r_lock_owner
+      - r_modifier
+      - r_modify_date
+      - r_object_id
+      - r_object_type
+      - r_page_cnt
+      - r_policy_id
+      - r_resume_state
+      - resolution_label
+      - subject
+      - title
+      - world_permit
+      repeat_attributes:
+      - a_effective_date
+      - a_effective_flag
+      - a_effective_label
+      - a_expiration_date
+      - a_extended_properties
+      - a_publish_formats
+      - authors
+      - i_folder_id
+      - i_retainer_id
+      - keywords
+      - r_aspect_name
+      - r_component_label
+      - r_composite_id
+      - r_composite_label
+      - r_order_no
+      - r_version_label
+      exclude_attributes:
+      - acl_domain
+      - acl_name
+      - r_object_id
+      attribute_mappings: []
+      target_only_attributes: []
     content:
+      standard_type_name: dmr_content
       sql_object_name: dmr_content
       single_attributes:
-      - parent_id
-      - object_name
-      - rendition
-      - full_format
-      - r_object_id
-      - other_ticket
-      - i_partition
-      - i_is_replica
       - content_size
+      - content_state
+      - data_ticket
+      - encoding
+      - format
+      - full_content_size
+      - full_format
+      - i_contents
+      - i_is_replica
+      - i_other_contents
+      - i_parked_state
+      - i_partition
+      - i_vstamp
+      - index_format
+      - index_parent
+      - is_archived
+      - is_offline
+      - loss
+      - other_file_size
+      - other_ticket
+      - parent_count
+      - r_content_hash
+      - r_object_id
+      - rendition
       - resolution
+      - set_client
+      - set_file
+      - set_time
+      - storage_id
+      - transform_path
       - x_range
       - y_range
       - z_range
-      - encoding
-      - loss
-      - transform_path
-      - is_offline
-      - is_archived
-      - index_format
-      - index_parent
-      - full_content_size
-      - other_file_size
-      - content_state
-      - r_content_hash
-      repeat_attributes: []
-      exclude_attributes: []
-    vd_structure:
-      sql_object_name: dmr_containment
-      single_attributes:
+      repeat_attributes:
+      - content_attr_data_type
+      - content_attr_date_value
+      - content_attr_name
+      - content_attr_num_value
+      - content_attr_value
+      - fulltext_index
+      - i_encoding
+      - i_format
+      - i_full_format
+      - i_index_format
+      - i_px
+      - i_py
+      - i_pz
+      - i_rendition
+      - index_formats
+      - index_operations
+      - index_pages
+      - index_parents
+      - index_pending
+      - index_set_times
+      - index_subtypes
+      - page
+      - page_modifier
       - parent_id
-      - parent_name
-      - component_id
-      - component_name
-      - r_object_id
-      - version_label
-      - order_no
-      - use_node_ver_label
-      - follow_assembly
-      - copy_child
-      repeat_attributes: []
+      - update_count
       exclude_attributes: []
-    cabinet:
-      standard_type_name: dm_cabinet
-      single_attributes:
-      - r_object_id
-      - object_name
-      - title
-      - subject
-      - resolution_label
-      - owner_name
-      - owner_permit
-      - group_name
-      - group_permit
-      - world_permit
-      - log_entry
-      - acl_domain
-      - acl_name
-      - language_code
-      - is_private
-      - r_object_type
-      - r_creation_date
-      - r_modify_date
-      - r_modifier
-      - r_access_date
-      - r_link_cnt
-      - r_link_high_cnt
-      - r_frzn_assembly_cnt
-      - r_has_frzn_assembly
-      - r_is_virtual_doc
-      - r_page_cnt
-      - r_content_size
-      - r_lock_owner
-      - r_lock_date
-      - r_lock_machine
-      - r_immutable_flag
-      - r_frozen_flag
-      - r_has_events
-      - r_creator_name
-      - r_is_public
-      - r_policy_id
-      - r_resume_state
-      - r_current_state
-      - r_alias_set_id
-      - r_full_content_size
-      - r_folder_path
-      - a_application_type
-      - a_status
-      - a_is_hidden
-      - a_retention_date
-      - a_archive
-      - a_compound_architecture
-      - a_link_resolved
-      - a_content_type
-      - a_full_text
-      - a_storage_type
-      - a_special_app
-      - a_category
-      - a_is_template
-      - a_controlling_app
-      - a_is_signed
-      - a_last_review_date
-      - i_is_deleted
-      - i_reference_cnt
-      - i_has_folder
-      - i_contents_id
-      - i_cabinet_id
-      - i_antecedent_id
-      - i_chronicle_id
-      - i_latest_flag
-      - i_branch_cnt
-      - i_direct_dsc
-      - i_is_reference
-      - i_retain_until
-      - i_partition
-      - i_is_replica
-      - i_vstamp
-      - i_ancestor_id
-      repeat_attributes:
-      - authors
-      - keywords
-      - r_composite_id
-      - r_composite_label
-      - r_component_label
-      - r_order_no
-      - r_version_label
-      - r_aspect_name
-      - r_folder_path
-      - a_effective_date
-      - a_expiration_date
-      - a_publish_formats
-      - a_effective_label
-      - a_effective_flag
-      - a_extended_properties
-      - i_folder_id
-      - i_retainer_id
-      - i_ancestor_id
-      exclude_attributes:
-      - r_object_id
-      - r_modifier
-      - r_creator_name
-    folder:
-      standard_type_name: dm_folder
-      single_attributes:
-      - r_object_id
-      - object_name
-      - title
-      - subject
-      - resolution_label
-      - owner_name
-      - owner_permit
-      - group_name
-      - group_permit
-      - world_permit
-      - log_entry
-      - acl_domain
-      - acl_name
-      - language_code
-      - r_object_type
-      - r_creation_date
-      - r_modify_date
-      - r_modifier
-      - r_access_date
-      - r_link_cnt
-      - r_link_high_cnt
-      - r_assembled_from_id
-      - r_frzn_assembly_cnt
-      - r_has_frzn_assembly
-      - r_is_virtual_doc
-      - r_page_cnt
-      - r_content_size
-      - r_lock_owner
-      - r_lock_date
-      - r_lock_machine
-      - r_immutable_flag
-      - r_frozen_flag
-      - r_has_events
-      - r_creator_name
-      - r_is_public
-      - r_policy_id
-      - r_resume_state
-      - r_current_state
-      - r_alias_set_id
-      - r_full_content_size
-      - r_folder_path
-      - a_application_type
-      - a_status
-      - a_is_hidden
-      - a_retention_date
-      - a_archive
-      - a_compound_architecture
-      - a_link_resolved
-      - a_content_type
-      - a_full_text
-      - a_storage_type
-      - a_special_app
-      - a_category
-      - a_is_template
-      - a_controlling_app
-      - a_is_signed
-      - a_last_review_date
-      - i_is_deleted
-      - i_reference_cnt
-      - i_has_folder
-      - i_contents_id
-      - i_cabinet_id
-      - i_antecedent_id
-      - i_chronicle_id
-      - i_latest_flag
-      - i_branch_cnt
-      - i_direct_dsc
-      - i_is_reference
-      - i_retain_until
-      - i_partition
-      - i_is_replica
-      - i_vstamp
-      - i_ancestor_id
-      repeat_attributes:
-      - authors
-      - keywords
-      - r_composite_id
-      - r_composite_label
-      - r_component_label
-      - r_order_no
-      - r_version_label
-      - r_aspect_name
-      - r_folder_path
-      - a_effective_date
-      - a_expiration_date
-      - a_publish_formats
-      - a_effective_label
-      - a_effective_flag
-      - a_extended_properties
-      - i_folder_id
-      - i_retainer_id
-      - i_ancestor_id
-      exclude_attributes:
-      - r_object_id
-      - r_modifier
-      - r_creator_name
+      attribute_mappings: []
+      target_only_attributes: []
     d2snapshot:
+      standard_type_name: d2c_snapshot
       sql_object_name: d2c_snapshot
       single_attributes:
-      - r_object_id
-      - r_object_type
-      - object_name
-      - title
-      - subject
-      - resolution_label
-      - owner_name
-      - owner_permit
+      - a_application_type
+      - a_archive
+      - a_category
+      - a_compound_architecture
+      - a_content_type
+      - a_controlling_app
+      - a_full_text
+      - a_is_hidden
+      - a_is_signed
+      - a_is_template
+      - a_last_review_date
+      - a_link_resolved
+      - a_retention_date
+      - a_special_app
+      - a_status
+      - a_storage_type
+      - acl_domain
+      - acl_name
       - group_name
       - group_permit
-      - world_permit
-      - log_entry
-      - acl_domain
-      - acl_name
+      - i_antecedent_id
+      - i_branch_cnt
+      - i_cabinet_id
+      - i_chronicle_id
+      - i_contents_id
+      - i_direct_dsc
+      - i_has_folder
+      - i_is_deleted
+      - i_is_reference
+      - i_is_replica
+      - i_latest_flag
+      - i_partition
+      - i_reference_cnt
+      - i_retain_until
+      - i_vstamp
       - language_code
-      - r_creation_date
-      - r_modify_date
-      - r_modifier
+      - log_entry
+      - object_name
+      - owner_name
+      - owner_permit
       - r_access_date
+      - r_alias_set_id
+      - r_assembled_from_id
+      - r_content_size
+      - r_creation_date
+      - r_creator_name
+      - r_current_state
+      - r_frozen_flag
+      - r_frzn_assembly_cnt
+      - r_full_content_size
+      - r_has_events
+      - r_has_frzn_assembly
+      - r_immutable_flag
+      - r_is_public
+      - r_is_virtual_doc
       - r_link_cnt
       - r_link_high_cnt
-      - r_assembled_from_id
-      - r_frzn_assembly_cnt
-      - r_has_frzn_assembly
-      - r_is_virtual_doc
-      - r_page_cnt
-      - r_content_size
-      - r_lock_owner
       - r_lock_date
       - r_lock_machine
-      - r_immutable_flag
-      - r_frozen_flag
-      - r_has_events
-      - r_creator_name
-      - r_is_public
+      - r_lock_owner
+      - r_modifier
+      - r_modify_date
+      - r_object_id
+      - r_object_type
+      - r_page_cnt
       - r_policy_id
       - r_resume_state
-      - r_current_state
-      - r_alias_set_id
-      - r_full_content_size
-      - a_application_type
-      - a_status
-      - a_is_hidden
-      - a_retention_date
-      - a_archive
-      - a_compound_architecture
-      - a_link_resolved
-      - a_content_type
-      - a_full_text
-      - a_storage_type
-      - a_special_app
-      - a_category
-      - a_is_template
-      - a_controlling_app
-      - a_is_signed
-      - a_last_review_date
-      - i_is_deleted
-      - i_reference_cnt
-      - i_has_folder
-      - i_contents_id
-      - i_cabinet_id
-      - i_antecedent_id
-      - i_chronicle_id
-      - i_latest_flag
-      - i_branch_cnt
-      - i_is_reference
-      - i_retain_until
-      - i_partition
-      - i_is_replica
-      - i_vstamp
+      - resolution_label
+      - subject
+      - title
+      - world_permit
       repeat_attributes:
-      - authors
-      - keywords
-      - r_composite_id
-      - r_composite_label
-      - r_component_label
-      - r_order_no
-      - r_version_label
-      - r_aspect_name
       - a_effective_date
-      - a_expiration_date
-      - a_publish_formats
-      - a_effective_label
       - a_effective_flag
+      - a_effective_label
+      - a_expiration_date
       - a_extended_properties
+      - a_publish_formats
+      - authors
       - i_folder_id
       - i_retainer_id
+      - keywords
+      - r_aspect_name
+      - r_component_label
+      - r_composite_id
+      - r_composite_label
+      - r_order_no
+      - r_version_label
       exclude_attributes:
-      - r_object_id
       - acl_domain
       - acl_name
       - i_cabinet_id
@@ -445,180 +474,178 @@ global:
       - i_vstamp
       - r_assembled_from_id
       - r_creation_date
-      - r_modify_date
       - r_creator_name
+      - r_modify_date
+      - r_object_id
+      attribute_mappings: []
+      target_only_attributes: []
     snapshot:
+      standard_type_name: dm_document
       sql_object_name: dm_document
       single_attributes:
-      - r_object_id
-      - object_name
-      - title
-      - subject
-      - resolution_label
-      - owner_name
-      - owner_permit
-      - group_name
-      - group_permit
-      - world_permit
-      - log_entry
+      - a_application_type
+      - a_archive
+      - a_category
+      - a_compound_architecture
+      - a_content_type
+      - a_controlling_app
+      - a_full_text
+      - a_is_hidden
+      - a_is_signed
+      - a_is_template
+      - a_last_review_date
+      - a_link_resolved
+      - a_retention_date
+      - a_special_app
+      - a_status
+      - a_storage_type
       - acl_domain
       - acl_name
+      - group_name
+      - group_permit
+      - i_antecedent_id
+      - i_branch_cnt
+      - i_cabinet_id
+      - i_chronicle_id
+      - i_contents_id
+      - i_direct_dsc
+      - i_has_folder
+      - i_is_deleted
+      - i_is_reference
+      - i_is_replica
+      - i_latest_flag
+      - i_partition
+      - i_reference_cnt
+      - i_retain_until
+      - i_vstamp
       - language_code
-      - r_object_type
-      - r_creation_date
-      - r_modify_date
-      - r_modifier
+      - log_entry
+      - object_name
+      - owner_name
+      - owner_permit
       - r_access_date
+      - r_alias_set_id
+      - r_assembled_from_id
+      - r_content_size
+      - r_creation_date
+      - r_creator_name
+      - r_current_state
+      - r_frozen_flag
+      - r_frzn_assembly_cnt
+      - r_full_content_size
+      - r_has_events
+      - r_has_frzn_assembly
+      - r_immutable_flag
+      - r_is_public
+      - r_is_virtual_doc
       - r_link_cnt
       - r_link_high_cnt
-      - r_assembled_from_id
-      - r_frzn_assembly_cnt
-      - r_has_frzn_assembly
-      - r_is_virtual_doc
-      - r_page_cnt
-      - r_content_size
-      - r_lock_owner
       - r_lock_date
       - r_lock_machine
-      - r_immutable_flag
-      - r_frozen_flag
-      - r_has_events
-      - r_creator_name
-      - r_is_public
+      - r_lock_owner
+      - r_modifier
+      - r_modify_date
+      - r_object_id
+      - r_object_type
+      - r_page_cnt
       - r_policy_id
       - r_resume_state
-      - r_current_state
-      - r_alias_set_id
-      - r_full_content_size
-      - a_application_type
-      - a_status
-      - a_is_hidden
-      - a_retention_date
-      - a_archive
-      - a_compound_architecture
-      - a_link_resolved
-      - a_content_type
-      - a_full_text
-      - a_storage_type
-      - a_special_app
-      - a_category
-      - a_is_template
-      - a_controlling_app
-      - a_is_signed
-      - a_last_review_date
-      - i_is_deleted
-      - i_reference_cnt
-      - i_has_folder
-      - i_contents_id
-      - i_cabinet_id
-      - i_antecedent_id
-      - i_chronicle_id
-      - i_latest_flag
-      - i_branch_cnt
-      - i_direct_dsc
-      - i_is_reference
-      - i_retain_until
-      - i_partition
-      - i_is_replica
-      - i_vstamp
+      - resolution_label
+      - subject
+      - title
+      - world_permit
       repeat_attributes:
-      - authors
-      - keywords
-      - r_composite_id
-      - r_composite_label
-      - r_component_label
-      - r_order_no
-      - r_version_label
-      - r_aspect_name
       - a_effective_date
-      - a_expiration_date
-      - a_publish_formats
-      - a_effective_label
       - a_effective_flag
+      - a_effective_label
+      - a_expiration_date
       - a_extended_properties
+      - a_publish_formats
+      - authors
       - i_folder_id
       - i_retainer_id
+      - keywords
+      - r_aspect_name
+      - r_component_label
+      - r_composite_id
+      - r_composite_label
+      - r_order_no
+      - r_version_label
       exclude_attributes:
       - r_object_id
+      attribute_mappings: []
+      target_only_attributes: []
+    vd_structure:
+      standard_type_name: dmr_containment
+      sql_object_name: dmr_containment
+      single_attributes:
+      - a_contain_desc
+      - a_contain_type
+      - component_id
+      - copy_child
+      - follow_assembly
+      - i_is_replica
+      - i_partition
+      - i_vstamp
+      - order_no
+      - parent_id
+      - r_object_id
+      - use_node_ver_label
+      - version_label
+      repeat_attributes: []
+      exclude_attributes: []
+      attribute_mappings: []
+      target_only_attributes: []
     snapshot_structure:
+      standard_type_name: dm_assembly
       sql_object_name: dm_assembly
       single_attributes:
-      - snapshot_type
+      - a_contain_desc
+      - a_contain_type
       - book_id
-      - parent_id
-      - component_id
       - component_chron_id
-      - order_no
+      - component_id
       - depth_no
+      - i_is_replica
+      - i_partition
+      - i_vstamp
+      - order_no
+      - parent_id
       - path_name
       - r_object_id
-      - a_contain_type
-      - a_contain_desc
-      - i_partition
-      - i_is_replica
-      - i_vstamp
       repeat_attributes: []
       exclude_attributes:
       - component_chron_id
       - r_object_id
+      attribute_mappings: []
+      target_only_attributes: []
 output:
   base_dir: ./output
   display_mode: all
 sql_export:
-  source_db: oracle
-  target_db: sqlserver
-  template_dir: ./sql
-  output_dir: ./output/sql
   file_prefixes:
-    cabinet: SQL02
-    folder: SQL05
-    document: SQL10
-    content: SQL01
-    vd_structure: SQL06
+    cabinet: SQL01
+    folder: SQL02
+    document: SQL03
+    content: SQL04
+    vd_structure: SQL07
     snapshot_structure: SQL08
-    d2snapshot: SQL09
-    snapshot: SQL09
+    d2snapshot: SQL05
+    snapshot: SQL06
 comparison_jobs:
-- name: document
-  type: document
-  enabled: true
-  source_dir: ./input/document
-  target_dir: ./input/document
-  csv_file_condition: "*.csv"
-- name: content
-  type: content
-  enabled: true
-  source: ./input/content/SQL01_source_dmr_content.csv
-  target: ./input/content/SQL01_target_dmr_content.csv
-- name: vd_structure
-  type: vd_structure
-  enabled: true
-  source: ./input/vd_structure/SQL06_source_dmr_containment.csv
-  target: ./input/vd_structure/SQL06_target_dmr_containment.csv
 - name: cabinet
   type: cabinet
-  enabled: true
-  source_dir: ./input/cabinet
-  target_dir: ./input/cabinet
-  csv_file_condition: "*.csv"
 - name: folder
   type: folder
-  enabled: true
-  source_dir: ./input/folder
-  target_dir: ./input/folder
-  csv_file_condition: "*.csv"
+- name: document
+  type: document
+- name: content
+  type: content
 - name: d2snapshot
   type: d2snapshot
-  enabled: false
-  source: ./input/d2snapshot/SQL09_source_d2c_snapshot.csv
-  target: ./input/d2snapshot/SQL09_target_d2c_snapshot.csv
 - name: snapshot
   type: snapshot
-  enabled: false
-  source: ./input/legacy_snapshots/SQL09_source_dm_document.csv
-  target: ./input/legacy_snapshots/SQL09_target_dm_document.csv
+- name: vd_structure
+  type: vd_structure
 - name: snapshot_structure
   type: snapshot_structure
-  enabled: false
-  source: ./input/snapshot_structure/SQL08_source_dm_assembly.csv
-  target: ./input/snapshot_structure/SQL08_target_dm_assembly.csv

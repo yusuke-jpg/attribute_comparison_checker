@@ -22,7 +22,7 @@ python gui.py
 - 標準タイプ / カスタムタイプ / 親タイプを持つ属性設定
 - 比較対象外属性、マッピング、移行先追加属性の管理
 - Documentum Dump からの属性候補読込
-- SQL テンプレートからの source / target SQL 出力
+- source / target SQL 出力
 - result / error / warning / summary の CSV 出力
 
 ## 対象ジョブ
@@ -99,7 +99,7 @@ python gui.py
 ## 入出力
 
 - 入力例は `input/` 配下
-- SQL テンプレートは `sql/` 配下
+- SQL 出力は設定値から生成する
 - 出力は `output/` 配下
 
 詳細仕様は [docs/仕様書.md](/abs/path/C:/Users/YusukeOikawa/PycharmProjects/attribute_comparison_checker/docs/仕様書.md) を参照してください。

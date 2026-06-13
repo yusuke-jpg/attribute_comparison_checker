@@ -1,6 +1,6 @@
 SELECT
     d.r_object_id,
-    rp_agg.folder_name,
+    rp_agg.object_name,
     d.object_name,
     rp_agg.r_version_label,
     d.owner_name,
@@ -209,7 +209,7 @@ OUTER APPLY (
             FROM dm_document_rp rp2
             WHERE rp2.r_object_id = d.r_object_id
         ),
-        folder_name = (
+        object_name = (
             SELECT STRING_AGG(CONVERT(nvarchar(max), f2.object_name), N',')
                    WITHIN GROUP (ORDER BY rp2.i_folder_id)
             FROM dm_document_rp rp2

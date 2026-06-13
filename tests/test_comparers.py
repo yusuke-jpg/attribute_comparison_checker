@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import csv
 import os
@@ -128,7 +128,6 @@ class ComparerTests(unittest.TestCase):
                 "sql_export:\n"
                 "  source_db: sqlserver\n"
                 "  target_db: oracle\n"
-                "  template_dir: ./sql\n"
                 "  output_dir: ./generated_sql\n"
                 "  file_prefixes:\n"
                 "    cabinet: CAB\n"
@@ -139,7 +138,6 @@ class ComparerTests(unittest.TestCase):
             config = load_config(config_path)
             self.assertEqual("sqlserver", config.sql_export.source_db)
             self.assertEqual("oracle", config.sql_export.target_db)
-            self.assertEqual((Path(tmp) / "sql").resolve(), config.sql_export.template_dir)
             self.assertEqual((Path(tmp) / "generated_sql").resolve(), config.sql_export.output_dir)
             self.assertEqual("CAB", config.sql_export.file_prefixes["cabinet"])
             self.assertEqual("FLD", config.sql_export.file_prefixes["folder"])
@@ -147,25 +145,24 @@ class ComparerTests(unittest.TestCase):
     def test_export_sql_files_uses_selected_dialects(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            template_dir = root / "sql"
-            (template_dir / "content").mkdir(parents=True)
-            (template_dir / "content" / "SQL01_source_dmr_content.sql").write_text("oracle source template", encoding="utf-8")
-            (template_dir / "content" / "SQL01_target_dmr_content.sql").write_text("sqlserver target template", encoding="utf-8")
             output_dir = root / "generated"
             config = AppConfig(
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(source_db="sqlserver", target_db="oracle", template_dir=template_dir, output_dir=output_dir),
+                sql_export=SqlExportConfig(source_db="sqlserver", target_db="oracle", output_dir=output_dir),
                 comparison_jobs=[JobConfig(name="content", type="content", enabled=True)],
                 root_dir=root,
+                standard_definitions={"content": StandardDefinition(sql_object_name="dmr_content", single_attributes=["parent_id", "rendition", "full_format", "r_object_id"])},
             )
             result = export_sql_files(config)
             source_output = output_dir / "source" / "content" / "SQL01_source_dmr_content.sql"
             target_output = output_dir / "target" / "content" / "SQL01_target_dmr_content.sql"
             self.assertEqual(output_dir, result.output_dir)
-            self.assertEqual("sqlserver target template", source_output.read_text(encoding="utf-8"))
-            self.assertEqual("oracle source template", target_output.read_text(encoding="utf-8"))
+            self.assertIn("STRING_AGG(CONVERT(nvarchar(max), parent_id), N'|')", source_output.read_text(encoding="utf-8"))
+            self.assertIn("JOIN dm_document_sp s", source_output.read_text(encoding="utf-8"))
+            self.assertIn("LISTAGG(parent_id, '|')", target_output.read_text(encoding="utf-8"))
+            self.assertIn("JOIN dm_document_sp s", target_output.read_text(encoding="utf-8"))
 
     def test_export_sql_files_expands_folder_custom_types(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -175,7 +172,7 @@ class ComparerTests(unittest.TestCase):
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=root / "missing_sql", output_dir=output_dir, file_prefixes={"folder": "FOLDERX"}),
+                sql_export=SqlExportConfig(output_dir=output_dir, file_prefixes={"folder": "FOLDERX"}),
                 comparison_jobs=[JobConfig(name="folder", type="folder", enabled=True)],
                 root_dir=root,
                 standard_definitions={"folder": StandardDefinition(standard_type_name="dm_folder", single_attributes=["r_object_id", "object_name"], repeat_attributes=["authors"])},
@@ -197,7 +194,7 @@ class ComparerTests(unittest.TestCase):
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=root / "missing_sql", output_dir=output_dir, file_prefixes={"cabinet": "CABX"}),
+                sql_export=SqlExportConfig(output_dir=output_dir, file_prefixes={"cabinet": "CABX"}),
                 comparison_jobs=[JobConfig(name="cabinet", type="cabinet", enabled=True)],
                 root_dir=root,
                 standard_definitions={"cabinet": StandardDefinition(standard_type_name="dm_cabinet", single_attributes=["r_object_id", "object_name"], repeat_attributes=["authors"])},
@@ -218,7 +215,7 @@ class ComparerTests(unittest.TestCase):
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=root / "missing_sql", output_dir=output_dir),
+                sql_export=SqlExportConfig(output_dir=output_dir),
                 comparison_jobs=[JobConfig(name="cabinet", type="cabinet", enabled=True), JobConfig(name="folder", type="folder", enabled=True)],
                 root_dir=root,
                 standard_definitions={
@@ -233,10 +230,12 @@ class ComparerTests(unittest.TestCase):
             self.assertIn("d.object_name", source_sql)
             self.assertIn("FROM dm_cabinet_sp d", source_sql)
             self.assertIn("d.r_object_type = 'dm_cabinet'", source_sql)
+            self.assertIn("WITHIN GROUP (ORDER BY rp.i_position DESC) AS authors", source_sql)
             self.assertIn("OUTER APPLY", folder_target_sql)
             self.assertIn("d.r_object_type = N'dm_folder'", folder_target_sql)
+            self.assertIn("WITHIN GROUP (ORDER BY rp.i_position DESC) AS authors", folder_target_sql)
 
-    def test_export_sql_files_requires_templates_for_non_generated_jobs(self) -> None:
+    def test_export_sql_files_generates_vd_structure_without_template_dir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             output_dir = root / "generated"
@@ -244,12 +243,74 @@ class ComparerTests(unittest.TestCase):
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=root / "missing_sql", output_dir=output_dir),
-                comparison_jobs=[JobConfig(name="content", type="content", enabled=True)],
+                sql_export=SqlExportConfig(output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="vd_structure", type="vd_structure", enabled=True)],
                 root_dir=root,
+                standard_definitions={"vd_structure": StandardDefinition(sql_object_name="dmr_containment", single_attributes=["parent_id", "parent_name", "component_id", "component_name"])},
             )
-            with self.assertRaises(FileNotFoundError):
-                export_sql_files(config)
+            export_sql_files(config)
+            source_sql = (output_dir / "source" / "vd_structure" / "SQL06_source_dmr_containment.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "vd_structure" / "SQL06_target_dmr_containment.sql").read_text(encoding="utf-8")
+            self.assertIn("FROM dmr_containment_sp dc", source_sql)
+            self.assertIn("JOIN dm_document_sp dd1", source_sql)
+            self.assertIn("FROM dmr_containment_sp AS dc", target_sql)
+            self.assertIn("ORDER BY dd1.object_name DESC, dd2.object_name DESC;", target_sql)
+
+    def test_export_sql_files_generates_snapshot_and_d2snapshot_without_template_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(output_dir=output_dir),
+                comparison_jobs=[
+                    JobConfig(name="snapshot", type="snapshot", enabled=True),
+                    JobConfig(name="d2snapshot", type="d2snapshot", enabled=True),
+                ],
+                root_dir=root,
+                standard_definitions={
+                    "snapshot": StandardDefinition(sql_object_name="dm_document", single_attributes=["r_object_id", "object_name", "r_object_type"], repeat_attributes=["authors"]),
+                    "d2snapshot": StandardDefinition(sql_object_name="d2c_snapshot", single_attributes=["r_object_id", "object_name", "r_object_type"], repeat_attributes=["authors"]),
+                },
+            )
+            export_sql_files(config)
+            snapshot_sql = (output_dir / "source" / "legacy_snapshots" / "SQL09_source_dm_document.sql").read_text(encoding="utf-8")
+            d2snapshot_sql = (output_dir / "target" / "d2snapshot" / "SQL09_target_d2c_snapshot.sql").read_text(encoding="utf-8")
+            self.assertIn("FROM dm_document_sp d", snapshot_sql)
+            self.assertIn("FROM dm_document_rp rp", snapshot_sql)
+            self.assertIn("EXISTS (", snapshot_sql)
+            self.assertNotIn("d.r_object_type = 'dm_document'", snapshot_sql)
+            self.assertIn("WITHIN GROUP (ORDER BY rp.i_position DESC) AS authors", snapshot_sql)
+            self.assertIn("FROM d2c_snapshot_sp d", d2snapshot_sql)
+            self.assertIn("FROM d2c_snapshot_rp rp", d2snapshot_sql)
+            self.assertIn("d.r_object_type = N'd2c_snapshot'", d2snapshot_sql)
+
+    def test_export_sql_files_generates_snapshot_structure_without_template_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output_dir = root / "generated"
+            config = AppConfig(
+                idcorr=IdCorrConfig(file=root / "idcorr.csv"),
+                global_config=GlobalConfig(),
+                output=OutputConfig(),
+                sql_export=SqlExportConfig(output_dir=output_dir),
+                comparison_jobs=[JobConfig(name="snapshot_structure", type="snapshot_structure", enabled=True)],
+                root_dir=root,
+                standard_definitions={"snapshot_structure": StandardDefinition(sql_object_name="dm_assembly", single_attributes=["snapshot_type", "book_id"])},
+            )
+            export_sql_files(config)
+            source_sql = (output_dir / "source" / "snapshot_structure" / "SQL08_source_dm_assembly.sql").read_text(encoding="utf-8")
+            target_sql = (output_dir / "target" / "snapshot_structure" / "SQL08_target_dm_assembly.sql").read_text(encoding="utf-8")
+            self.assertIn("ds.r_object_type AS snapshot_type", source_sql)
+            self.assertIn("ds.r_object_type AS snapshot_type", target_sql)
+            self.assertIn("FROM dm_assembly_sp da", source_sql)
+            self.assertIn("JOIN dm_sysobject_sp ds", source_sql)
+            self.assertIn("AND ds.i_has_folder = 1", source_sql)
+            self.assertNotIn("ds.r_object_type IN", source_sql)
+            self.assertNotIn("LEFT JOIN dm_document_sp dd", source_sql)
+            self.assertIn("ORDER BY", target_sql)
 
     def test_export_sql_files_rebuilds_document_custom_columns_from_config(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -259,13 +320,13 @@ class ComparerTests(unittest.TestCase):
             source_template = (
                 "SELECT\n"
                 "    d.r_object_id,\n"
-                "    /* ===== カスタム属性 ===== */\n"
+                "    /* ===== 繧ｫ繧ｹ繧ｿ繝螻樊ｧ ===== */\n"
                 "    d.old_attr\n"
                 "FROM dt_all_document_sp d\n"
                 "LEFT JOIN (\n"
                 "    SELECT\n"
                 "        rp.r_object_id,\n"
-                "        /* ===== カスタム繰り返し属性 ===== */\n"
+                "        /* ===== 繧ｫ繧ｹ繧ｿ繝郢ｰ繧願ｿ斐＠螻樊ｧ ===== */\n"
                 "        LISTAGG(NULLIF(TRIM(TO_CHAR(rp.old_repeat)), ''), '|')\n"
                 "            WITHIN GROUP (ORDER BY rp.old_repeat) AS old_repeat\n"
                 "    FROM dt_all_document_rp rp\n"
@@ -277,13 +338,13 @@ class ComparerTests(unittest.TestCase):
             target_template = (
                 "SELECT\n"
                 "    d.r_object_id,\n"
-                "    /* ===== カスタム属性 ===== */\n"
+                "    /* ===== 繧ｫ繧ｹ繧ｿ繝螻樊ｧ ===== */\n"
                 "    d.old_attr\n"
                 "FROM dt_all_document_sp d\n"
                 "LEFT JOIN (\n"
                 "    SELECT\n"
                 "        rp.r_object_id,\n"
-                "        /* ===== カスタム繰り返し属性 ===== */\n"
+                "        /* ===== 繧ｫ繧ｹ繧ｿ繝郢ｰ繧願ｿ斐＠螻樊ｧ ===== */\n"
                 "        STRING_AGG(NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(max), rp.old_repeat))), N''), N'|')\n"
                 "            WITHIN GROUP (ORDER BY rp.i_folder_id) AS old_repeat\n"
                 "    FROM dt_all_document_rp rp\n"
@@ -299,9 +360,15 @@ class ComparerTests(unittest.TestCase):
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                sql_export=SqlExportConfig(output_dir=output_dir),
                 comparison_jobs=[JobConfig(name="document", type="document", enabled=True)],
                 root_dir=root,
+                standard_definitions={
+                    "document": StandardDefinition(
+                        standard_type_name="dm_document",
+                        single_attributes=["object_name"],
+                    )
+                },
                 type_overrides={
                     "document": {
                         "dt_all_document": OverrideDefinition(
@@ -319,6 +386,10 @@ class ComparerTests(unittest.TestCase):
             export_sql_files(config)
             source_sql = (output_dir / "source" / "document" / "SQL10_source_dt_new_document.sql").read_text(encoding="utf-8")
             target_sql = (output_dir / "target" / "document" / "SQL10_target_dt_new_document.sql").read_text(encoding="utf-8")
+            self.assertIn("d.object_name", source_sql)
+            self.assertNotIn("rp_agg.object_name", source_sql)
+            self.assertIn("AS folder_name", source_sql)
+            self.assertIn("LISTAGG(NULLIF(TRIM(TO_CHAR(f.object_name)), ''), '|')", source_sql)
             self.assertIn("TO_CHAR(d.att_parent_date, 'YYYY-MM-DD HH24:MI:SS') AS att_parent_date", source_sql)
             self.assertIn("d.att_new_flag", source_sql)
             self.assertIn("LISTAGG(NULLIF(TRIM(TO_CHAR(rp.att_link_author)), ''), '|')", source_sql)
@@ -326,8 +397,15 @@ class ComparerTests(unittest.TestCase):
             self.assertIn("FROM dt_new_document_sp d", source_sql)
             self.assertIn("FROM dt_new_document_rp rp", source_sql)
             self.assertIn("d.r_object_type = 'dt_new_document'", source_sql)
+            self.assertIn("d.r_assembled_from_id = '0000000000000000'", source_sql)
+            self.assertIn("d.object_name", target_sql)
+            self.assertNotIn("rp_agg.object_name", target_sql)
+            self.assertIn("AS folder_name", target_sql)
+            self.assertIn("WITHIN GROUP (ORDER BY rp.i_position DESC) AS att_link_author", target_sql)
+            self.assertIn("WITHIN GROUP (ORDER BY rp.i_position DESC) AS att_new_repeat", target_sql)
             self.assertIn("CONVERT(nvarchar(19), d.att_parent_date, 120) AS att_parent_date", target_sql)
             self.assertIn("d.r_object_type = N'dt_new_document'", target_sql)
+            self.assertIn("d.r_assembled_from_id = N'0000000000000000'", target_sql)
 
     def test_export_sql_files_excludes_document_target_only_attributes_from_source_sql(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -337,12 +415,12 @@ class ComparerTests(unittest.TestCase):
             source_template = (
                 "SELECT\n"
                 "    d.r_object_id,\n"
-                "    /* ===== カスタム属性 ===== */\n"
+                "    /* ===== 繧ｫ繧ｹ繧ｿ繝螻樊ｧ ===== */\n"
                 "FROM dt_all_document_sp d\n"
                 "LEFT JOIN (\n"
                 "    SELECT\n"
                 "        rp.r_object_id,\n"
-                "        /* ===== カスタム繰り返し属性 ===== */\n"
+                "        /* ===== 繧ｫ繧ｹ繧ｿ繝郢ｰ繧願ｿ斐＠螻樊ｧ ===== */\n"
                 "    FROM dt_all_document_rp rp\n"
                 "    GROUP BY rp.r_object_id\n"
                 ") rp_agg\n"
@@ -357,7 +435,7 @@ class ComparerTests(unittest.TestCase):
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                sql_export=SqlExportConfig(output_dir=output_dir),
                 comparison_jobs=[JobConfig(name="document", type="document", enabled=True)],
                 root_dir=root,
                 type_overrides={
@@ -425,7 +503,7 @@ class ComparerTests(unittest.TestCase):
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                sql_export=SqlExportConfig(output_dir=output_dir),
                 comparison_jobs=[JobConfig(name="folder", type="folder", enabled=True)],
                 root_dir=root,
                 standard_definitions={"folder": StandardDefinition(standard_type_name="dm_folder", single_attributes=["r_object_id"], repeat_attributes=["authors"])},
@@ -472,7 +550,7 @@ class ComparerTests(unittest.TestCase):
                 idcorr=IdCorrConfig(file=root / "idcorr.csv"),
                 global_config=GlobalConfig(),
                 output=OutputConfig(),
-                sql_export=SqlExportConfig(template_dir=template_dir, output_dir=output_dir),
+                sql_export=SqlExportConfig(output_dir=output_dir),
                 comparison_jobs=[JobConfig(name="folder", type="folder", enabled=True)],
                 root_dir=root,
                 standard_definitions={"folder": StandardDefinition(standard_type_name="dm_folder", single_attributes=["r_object_id"], repeat_attributes=[])},
@@ -1078,6 +1156,19 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual("repeat", result["r_version_label"])
         self.assertNotIn("[1]", result)
 
+    def test_parse_documentum_dump_without_object_name(self) -> None:
+        dump_text = (
+            "USER ATTRIBUTES\n\n"
+            "  r_object_id                     : 0900000180000001\n"
+            "  keywords                      []: alpha\n"
+            "                               [1]: beta\n"
+            "  r_object_type                   : d2c_snapshot\n"
+        )
+        result = ComparisonToolApp._parse_documentum_dump(dump_text)
+        self.assertEqual("single", result["r_object_id"])
+        self.assertEqual("repeat", result["keywords"])
+        self.assertEqual("single", result["r_object_type"])
+
     def test_dump_load_restarts_single_and_repeat_lists_from_empty_pool_basis(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.job_active_scope_keys = {"document": "standard"}
@@ -1104,6 +1195,150 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual([], app.job_single_attribute_models["document"])
         self.assertEqual([], app.job_repeat_attribute_models["document"])
         self.assertEqual(["authors", "custom_a", "object_name"], app.job_attribute_pool_models["document"])
+
+    def test_single_type_job_dump_pool_does_not_exclude_standard_attributes(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_active_scope_keys = {"d2snapshot": "job_override"}
+        app.job_scope_states = {
+            "d2snapshot": {
+                "standard": {
+                    "single": ["object_name", "title"],
+                    "repeat": ["authors"],
+                    "exclude": [],
+                    "mappings": [],
+                    "target_only": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                    "use_as_parent": False,
+                },
+                "job_override": {
+                    "single": [],
+                    "repeat": [],
+                    "exclude": [],
+                    "mappings": [],
+                    "target_only": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                    "use_as_parent": False,
+                },
+            }
+        }
+        self.assertEqual(set(), app._excluded_attributes_for_dump_pool("d2snapshot"))
+
+    def test_auto_assign_dump_attributes_for_single_type_job_assigns_standard_attributes(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_active_scope_keys = {"d2snapshot": "job_override"}
+        app.job_scope_states = {
+            "d2snapshot": {
+                "standard": {
+                    "single": ["object_name", "title"],
+                    "repeat": ["authors"],
+                    "exclude": [],
+                    "mappings": [],
+                    "target_only": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                    "use_as_parent": False,
+                },
+                "job_override": {
+                    "single": [],
+                    "repeat": [],
+                    "exclude": [],
+                    "mappings": [],
+                    "target_only": [],
+                    "pool": [],
+                    "dump_classifications": {},
+                    "use_as_parent": False,
+                },
+            }
+        }
+        app.job_dump_classifications = {
+            "d2snapshot": {
+                "object_name": "single",
+                "title": "single",
+                "authors": "repeat",
+                "i_direct_dsc": "single",
+            }
+        }
+        app.job_single_attribute_models = {"d2snapshot": []}
+        app.job_repeat_attribute_models = {"d2snapshot": []}
+        app.job_attribute_pool_models = {"d2snapshot": ["object_name", "title", "authors", "i_direct_dsc"]}
+        app.job_single_attribute_views = {"d2snapshot": None}
+        app.job_repeat_attribute_views = {"d2snapshot": None}
+        app.job_attribute_pool_views = {"d2snapshot": None}
+        app._refresh_attribute_table = lambda tree, values: None
+        app._auto_assign_dump_attributes("d2snapshot")
+        self.assertEqual(["i_direct_dsc", "object_name", "title"], app.job_single_attribute_models["d2snapshot"])
+        self.assertEqual(["authors"], app.job_repeat_attribute_models["d2snapshot"])
+        self.assertEqual([], app.job_attribute_pool_models["d2snapshot"])
+
+    def test_apply_config_to_form_loads_single_type_jobs_from_standard_scope(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.config_data = {
+            "global": {
+                "standard_definitions": {
+                    "d2snapshot": {
+                        "single_attributes": ["object_name", "title"],
+                        "repeat_attributes": ["authors"],
+                    }
+                }
+            },
+            "comparison_jobs": [{"name": "d2snapshot", "type": "d2snapshot", "enabled": True}],
+        }
+        app.path_vars = {key: type("Var", (), {"set": lambda self, value: None, "get": lambda self: ""})() for key in [
+            "idcorr.file", "output.base_dir", "sql_export.output_dir",
+            "cabinet.source_dir", "cabinet.target_dir", "cabinet.csv_condition",
+            "folder.source_dir", "folder.target_dir", "folder.csv_condition",
+            "document.source_dir", "document.target_dir", "document.csv_condition",
+            "content.detail_dir", "content.source_name", "content.target_name",
+            "d2snapshot.detail_dir", "d2snapshot.source_name", "d2snapshot.target_name",
+            "snapshot.detail_dir", "snapshot.source_name", "snapshot.target_name",
+            "vd_structure.detail_dir", "vd_structure.source_name", "vd_structure.target_name",
+            "snapshot_structure.detail_dir", "snapshot_structure.source_name", "snapshot_structure.target_name",
+        ]}
+        app.display_mode_var = type("Var", (), {"set": lambda self, value: None})()
+        app.sql_export_source_db_var = type("Var", (), {"set": lambda self, value: None})()
+        app.sql_export_target_db_var = type("Var", (), {"set": lambda self, value: None})()
+        app.sql_file_prefix_vars = {job: type("Var", (), {"set": lambda self, value: None})() for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_enabled_vars = {job: type("Var", (), {"set": lambda self, value: None})() for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_scope_states = {job: {} for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_scope_inherited_states = {job: {} for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_scope_vars = {}
+        app.job_scope_selectors = {}
+        app.job_scope_value_maps = {}
+        app.job_active_scope_keys = {}
+        app.header_preview_widgets = {}
+        app.job_exclude_widgets = {}
+        app.job_multi_standard_widgets = {}
+        app.job_multi_custom_widgets = {}
+        app.job_mapping_models = {job: [] for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_single_attribute_models = {job: [] for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_repeat_attribute_models = {job: [] for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_exclude_models = {job: [] for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_target_only_models = {job: [] for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_attribute_pool_models = {job: [] for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        app.job_dump_classifications = {job: {} for job in ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
+        jobs = ["cabinet", "folder", "document", "content", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]
+        app.job_single_attribute_views = {job: None for job in jobs}
+        app.job_repeat_attribute_views = {job: None for job in jobs}
+        app.job_exclude_views = {job: None for job in jobs}
+        app.job_target_only_views = {job: None for job in jobs}
+        app.job_attribute_pool_views = {job: None for job in jobs}
+        app._refresh_attribute_table = lambda tree, values: None
+        app._refresh_mapping_view = lambda job_name: None
+        app._refresh_standard_attribute_view = lambda: None
+        app._configure_scope_selector = lambda job_name: None
+        app._resolve_config_path = lambda value, directory: value
+        app._get_nested = ComparisonToolApp._get_nested.__get__(app, ComparisonToolApp)
+        app._split_multi_file_job_paths = lambda job_name, job: ("", "", "")
+        app._split_job_paths = lambda job_name, job: ("", "", "")
+        app._effective_job_settings = lambda job_name, job: job
+        app._load_standard_attribute_models = lambda: None
+        app._load_scope_models = ComparisonToolApp._load_scope_models.__get__(app, ComparisonToolApp)
+        app._apply_config_to_form()
+        self.assertEqual("standard", app.job_active_scope_keys["d2snapshot"])
+        self.assertEqual(["object_name", "title"], app.job_single_attribute_models["d2snapshot"])
+        self.assertEqual(["authors"], app.job_repeat_attribute_models["d2snapshot"])
 
     def test_config_loader_flattens_structured_multi_value_attributes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1940,4 +2175,5 @@ class ComparerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 

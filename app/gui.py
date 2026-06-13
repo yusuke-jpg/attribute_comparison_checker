@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import copy
 import subprocess
 import threading
 import tkinter as tk
@@ -24,6 +25,10 @@ class ComparisonToolApp:
         self.root.title(f"属性比較ツール v{__version__}")
         self.root.geometry("1220x820")
         self.config_path = Path(default_config_path()).resolve()
+        self.base_config_path: Path | None = None
+        self.local_config_path: Path | None = None
+        self.base_config_data: dict = {}
+        self.local_config_data: dict = {}
         self.config_data: dict = {}
         self.path_vars: dict[str, tk.StringVar] = {}
         self.sql_file_prefix_vars: dict[str, tk.StringVar] = {}
@@ -80,29 +85,31 @@ class ComparisonToolApp:
 
         process_frame = ttk.Frame(notebook, padding=12)
         settings_frame = ttk.Frame(notebook, padding=12)
-        standard_frame = ttk.Frame(notebook, padding=12)
         log_frame = ttk.Frame(notebook, padding=12)
         notebook.add(process_frame, text="処理内容")
         notebook.add(settings_frame, text="設定")
-        notebook.add(standard_frame, text="標準属性")
         notebook.add(log_frame, text="実行ログ")
 
         self._build_process_tab(process_frame)
         self._build_settings_tab(settings_frame)
-        self._build_standard_attributes_tab(standard_frame)
         self._build_log_tab(log_frame)
 
         footer = ttk.Frame(self.root, padding=(8, 0, 8, 8))
         footer.grid(row=1, column=0, sticky="ew")
         footer.columnconfigure(1, weight=1)
-        ttk.Button(footer, text="設定読込", command=self.load_config_dialog).grid(row=0, column=0, padx=(0, 8))
-        ttk.Button(footer, text="設定保存", command=self.save_config).grid(row=0, column=1, sticky="w")
-        ttk.Button(footer, text="設定エクスポート", command=self.export_config_dialog).grid(row=0, column=2, padx=(8, 0), sticky="w")
-        ttk.Label(footer, textvariable=self.status_var).grid(row=0, column=3, sticky="e")
-        self.run_button = ttk.Button(footer, text="実行", command=self.run_comparison)
-        self.run_button.grid(row=0, column=4, padx=(8, 0))
-        self.export_sql_button = ttk.Button(footer, text="SQL出力", command=self.export_sql)
-        self.export_sql_button.grid(row=0, column=5, padx=(8, 0))
+        left_controls = ttk.Frame(footer)
+        left_controls.grid(row=0, column=0, sticky="w")
+        ttk.Button(left_controls, text="設定読込", command=self.load_config_dialog).grid(row=0, column=0, padx=(0, 8))
+        ttk.Button(left_controls, text="設定保存", command=self.save_config).grid(row=0, column=1, padx=(0, 8))
+        ttk.Button(left_controls, text="設定エクスポート", command=self.export_config_dialog).grid(row=0, column=2)
+
+        right_controls = ttk.Frame(footer)
+        right_controls.grid(row=0, column=1, sticky="e")
+        ttk.Label(right_controls, textvariable=self.status_var).grid(row=0, column=0, sticky="e")
+        self.run_button = ttk.Button(right_controls, text="実行", command=self.run_comparison)
+        self.run_button.grid(row=0, column=1, padx=(8, 0))
+        self.export_sql_button = ttk.Button(right_controls, text="SQL出力", command=self.export_sql)
+        self.export_sql_button.grid(row=0, column=2, padx=(8, 0))
 
     def _build_process_tab(self, frame: ttk.Frame) -> None:
         frame.columnconfigure(0, weight=1)
@@ -126,7 +133,6 @@ class ComparisonToolApp:
         common_rows = [
             ("IDマッピングファイル", "idcorr.file", False),
             ("出力先フォルダ", "output.base_dir", True),
-            ("SQLテンプレート", "sql_export.template_dir", True),
             ("SQL出力先", "sql_export.output_dir", True),
         ]
         for row_index, (label, key, is_dir) in enumerate(common_rows):
@@ -473,7 +479,9 @@ class ComparisonToolApp:
     def load_config(self, path: Path) -> None:
         self.config_path = path.resolve()
         self._clear_form()
-        self.config_data = self._load_effective_config_data(self.config_path)
+        self.base_config_path, self.local_config_path, self.base_config_data, self.local_config_data, self.config_data = self._load_config_parts(
+            self.config_path
+        )
         self._apply_config_to_form()
         self.refresh_header_previews()
         self.status_var.set(f"設定読込: {self.config_path}")
@@ -481,6 +489,17 @@ class ComparisonToolApp:
     def save_config(self, path: Path | None = None, update_current_path: bool = True) -> None:
         self._apply_form_to_config()
         target = (path or self.config_path).resolve()
+        if path is None and target.name in {BASE_CONFIG_NAME, LOCAL_CONFIG_NAME} and self.base_config_path and self.local_config_path:
+            self._save_split_config_files()
+            self.base_config_path, self.local_config_path, self.base_config_data, self.local_config_data, self.config_data = self._load_config_parts(
+                self.local_config_path if self.config_path.name == LOCAL_CONFIG_NAME else self.base_config_path
+            )
+            self._apply_config_to_form()
+            if update_current_path:
+                self.status_var.set(f"設定保存: {self.base_config_path} / {self.local_config_path}")
+            else:
+                self.status_var.set(f"設定エクスポート: {self.base_config_path} / {self.local_config_path}")
+            return
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(yaml.safe_dump(self.config_data, allow_unicode=True, sort_keys=False), encoding="utf-8")
         if update_current_path:
@@ -554,7 +573,6 @@ class ComparisonToolApp:
     def _apply_config_to_form(self) -> None:
         self.path_vars["idcorr.file"].set(self._resolve_config_path(self._get_nested(["idcorr", "file"], ""), False))
         self.path_vars["output.base_dir"].set(self._resolve_config_path(self._get_nested(["output", "base_dir"], ""), True))
-        self.path_vars["sql_export.template_dir"].set(self._resolve_config_path(self._get_nested(["sql_export", "template_dir"], "./sql"), True))
         self.path_vars["sql_export.output_dir"].set(self._resolve_config_path(self._get_nested(["sql_export", "output_dir"], "./output/sql"), True))
         self.display_mode_var.set(self._get_nested(["output", "display_mode"], "diff_only"))
         self.sql_export_source_db_var.set(str(self._get_nested(["sql_export", "source_db"], "oracle") or "oracle").lower())
@@ -582,9 +600,7 @@ class ComparisonToolApp:
             var.set(True)
             if job_name in JOB_NAMES:
                 self._configure_scope_selector(job_name)
-                scope_name = "standard"
-                if job_name in MULTI_FILE_JOB_NAMES:
-                    scope_name = self._selected_scope_key(job_name, "standard")
+                scope_name = self._selected_scope_key(job_name, "standard")
                 self._load_scope_into_views(job_name, scope_name)
             else:
                 self._set_text_lines(self.job_exclude_widgets[job_name], effective_job.get("exclude_attributes", []))
@@ -599,7 +615,6 @@ class ComparisonToolApp:
         self.config_data.setdefault("idcorr", {})["file"] = self._normalize_full_path(self.path_vars["idcorr.file"].get().strip(), False)
         self.config_data.setdefault("output", {})["base_dir"] = self._normalize_full_path(self.path_vars["output.base_dir"].get().strip(), True)
         self.config_data.setdefault("output", {})["display_mode"] = self.display_mode_var.get().strip()
-        self.config_data.setdefault("sql_export", {})["template_dir"] = self._normalize_full_path(self.path_vars["sql_export.template_dir"].get().strip(), True)
         self.config_data.setdefault("sql_export", {})["output_dir"] = self._normalize_full_path(self.path_vars["sql_export.output_dir"].get().strip(), True)
         self.config_data.setdefault("sql_export", {})["source_db"] = self.sql_export_source_db_var.get().strip().lower() or "oracle"
         self.config_data.setdefault("sql_export", {})["target_db"] = self.sql_export_target_db_var.get().strip().lower() or "sqlserver"
@@ -882,7 +897,7 @@ class ComparisonToolApp:
         active_scope = self.job_active_scope_keys.get(job_name, "standard")
         standard_single: set[str] = set()
         standard_repeat: set[str] = set()
-        if active_scope != "standard":
+        if job_name in MULTI_FILE_JOB_NAMES and active_scope != "standard":
             standard_state = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], [], []))
             standard_single = set(standard_state["single"])
             standard_repeat = set(standard_state["repeat"])
@@ -892,7 +907,7 @@ class ComparisonToolApp:
         for attr, attr_type in classifications.items():
             if attr in singles or attr in repeats:
                 continue
-            if active_scope != "standard" and (attr in standard_single or attr in standard_repeat):
+            if job_name in MULTI_FILE_JOB_NAMES and active_scope != "standard" and (attr in standard_single or attr in standard_repeat):
                 pool = [value for value in pool if value != attr]
                 continue
             if attr_type == "repeat":
@@ -945,8 +960,12 @@ class ComparisonToolApp:
         started = False
         classifications: OrderedDict[str, str] = OrderedDict()
         for line in lines:
+            stripped = line.strip()
             if not started:
-                if "object_name" in line:
+                if stripped.upper() == "USER ATTRIBUTES":
+                    started = True
+                    continue
+                if ":" in line and stripped:
                     started = True
                 else:
                     continue
@@ -960,8 +979,6 @@ class ComparisonToolApp:
             if not attribute_name:
                 continue
             classifications.setdefault(attribute_name, attr_type)
-        if not started:
-            raise ValueError("object_name を含む行が見つかりません。")
         if not classifications:
             raise ValueError("dump から属性を取得できませんでした。")
         return dict(classifications)
@@ -1004,20 +1021,21 @@ class ComparisonToolApp:
 
     def _excluded_attributes_for_dump_pool(self, job_name: str) -> set[str]:
         excluded: set[str] = set()
+        if job_name not in MULTI_FILE_JOB_NAMES:
+            return excluded
         active_scope = self.job_active_scope_keys.get(job_name, "standard")
         if active_scope == "standard":
             return excluded
         standard_state = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], [], []))
         excluded.update(standard_state["single"])
         excluded.update(standard_state["repeat"])
-        if job_name in MULTI_FILE_JOB_NAMES:
-            for scope_name, state in self.job_scope_states.get(job_name, {}).items():
-                if scope_name in {"standard", active_scope}:
-                    continue
-                if state.get("use_as_parent", False):
-                    excluded.update(state["single"])
-                    excluded.update(state["repeat"])
-                    break
+        for scope_name, state in self.job_scope_states.get(job_name, {}).items():
+            if scope_name in {"standard", active_scope}:
+                continue
+            if state.get("use_as_parent", False):
+                excluded.update(state["single"])
+                excluded.update(state["repeat"])
+                break
         return excluded
 
     def _combined_known_attributes(self, job_name: str) -> list[str]:
@@ -1109,8 +1127,6 @@ class ComparisonToolApp:
                 )
 
     def _save_scope_models(self) -> None:
-        self.standard_type_name_models[self.standard_attribute_active_job] = self.standard_type_name_var.get().strip()
-        self.standard_sql_object_name_models[self.standard_attribute_active_job] = self.standard_sql_object_name_var.get().strip()
         global_data = self.config_data.setdefault("global", {})
         standard_definitions: dict[str, dict] = {}
         type_overrides: dict[str, dict] = {}
@@ -1494,6 +1510,105 @@ class ComparisonToolApp:
             return data
         base_data = yaml.safe_load(base_path.read_text(encoding="utf-8")) or {}
         return self._deep_merge_dicts(base_data, data)
+
+    def _load_config_parts(self, path: Path) -> tuple[Path | None, Path | None, dict, dict, dict]:
+        if path.name == LOCAL_CONFIG_NAME:
+            local_path = path
+            base_path = path.parent / BASE_CONFIG_NAME
+            base_data = yaml.safe_load(base_path.read_text(encoding="utf-8")) if base_path.exists() else {}
+            local_data = yaml.safe_load(local_path.read_text(encoding="utf-8")) if local_path.exists() else {}
+            merged = self._deep_merge_dicts(base_data or {}, local_data or {})
+            return base_path, local_path, base_data or {}, local_data or {}, merged
+        if path.name == BASE_CONFIG_NAME:
+            base_path = path
+            local_path = path.with_name(LOCAL_CONFIG_NAME)
+            base_data = yaml.safe_load(base_path.read_text(encoding="utf-8")) if base_path.exists() else {}
+            local_data = yaml.safe_load(local_path.read_text(encoding="utf-8")) if local_path.exists() else {}
+            merged = self._deep_merge_dicts(base_data or {}, local_data or {})
+            return base_path, local_path, base_data or {}, local_data or {}, merged
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return None, None, {}, {}, data or {}
+
+    def _save_split_config_files(self) -> None:
+        base_data = copy.deepcopy(self.base_config_data or {})
+        local_data = copy.deepcopy(self.local_config_data or {})
+
+        merged_global = (self.config_data.get("global") or {})
+        merged_output = (self.config_data.get("output") or {})
+        merged_sql_export = (self.config_data.get("sql_export") or {})
+        merged_jobs = list(self.config_data.get("comparison_jobs", []) or [])
+
+        base_global = base_data.setdefault("global", {})
+        if "normalize" in merged_global:
+            base_global["normalize"] = copy.deepcopy(merged_global.get("normalize") or {})
+        base_global["standard_definitions"] = copy.deepcopy(merged_global.get("standard_definitions") or {})
+        base_global.pop("defaults", None)
+        base_global.pop("standard_attributes", None)
+
+        base_output = base_data.setdefault("output", {})
+        if "display_mode" in merged_output:
+            base_output["display_mode"] = merged_output.get("display_mode")
+
+        base_sql_export = base_data.setdefault("sql_export", {})
+        base_sql_export["file_prefixes"] = copy.deepcopy(merged_sql_export.get("file_prefixes") or {})
+        for key in ("source_db", "target_db", "output_dir", "template_dir"):
+            base_sql_export.pop(key, None)
+
+        base_data["comparison_jobs"] = self._build_base_job_configs(merged_jobs)
+        base_data.pop("type_overrides", None)
+        base_data.pop("job_overrides", None)
+
+        local_data.pop("global", None)
+        local_idcorr = local_data.setdefault("idcorr", {})
+        if "file" in (self.config_data.get("idcorr") or {}):
+            local_idcorr["file"] = (self.config_data.get("idcorr") or {}).get("file")
+        local_idcorr.pop("header", None)
+
+        local_output = local_data.setdefault("output", {})
+        if "base_dir" in merged_output:
+            local_output["base_dir"] = merged_output.get("base_dir")
+        local_output.pop("display_mode", None)
+
+        local_sql_export = local_data.setdefault("sql_export", {})
+        for key in ("source_db", "target_db", "output_dir"):
+            if key in merged_sql_export:
+                local_sql_export[key] = merged_sql_export.get(key)
+        local_sql_export.pop("file_prefixes", None)
+        local_sql_export.pop("template_dir", None)
+
+        local_data["comparison_jobs"] = self._build_local_job_configs(merged_jobs)
+        local_data["type_overrides"] = copy.deepcopy(self.config_data.get("type_overrides") or {})
+        local_data["job_overrides"] = copy.deepcopy(self.config_data.get("job_overrides") or {})
+
+        assert self.base_config_path is not None
+        assert self.local_config_path is not None
+        self.base_config_path.parent.mkdir(parents=True, exist_ok=True)
+        self.local_config_path.parent.mkdir(parents=True, exist_ok=True)
+        self.base_config_path.write_text(yaml.safe_dump(base_data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        self.local_config_path.write_text(yaml.safe_dump(local_data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        self.base_config_data = base_data
+        self.local_config_data = local_data
+
+    @staticmethod
+    def _build_base_job_configs(jobs: list[dict]) -> list[dict]:
+        base_jobs: list[dict] = []
+        for job in jobs:
+            name = job.get("name")
+            job_type = job.get("type")
+            if not name or not job_type:
+                continue
+            base_jobs.append({"name": name, "type": job_type})
+        return base_jobs
+
+    @staticmethod
+    def _build_local_job_configs(jobs: list[dict]) -> list[dict]:
+        local_jobs: list[dict] = []
+        local_keys = {"name", "enabled", "source", "target", "source_dir", "target_dir", "csv_file_condition"}
+        for job in jobs:
+            item = {key: copy.deepcopy(job.get(key)) for key in local_keys if key in job}
+            if item.get("name"):
+                local_jobs.append(item)
+        return local_jobs
 
     @staticmethod
     def _deep_merge_dicts(base: dict, override: dict) -> dict:

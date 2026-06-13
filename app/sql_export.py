@@ -8,19 +8,8 @@ from app.models import AppConfig
 
 
 SUPPORTED_DATABASES = {"oracle", "sqlserver"}
-GENERATED_JOB_TYPES = {"cabinet", "folder", "document"}
+GENERATED_JOB_TYPES = {"cabinet", "folder", "document", "content", "vd_structure", "d2snapshot", "snapshot", "snapshot_structure"}
 MULTI_TYPE_JOB_TYPES = {"document", "cabinet", "folder"}
-
-_TEMPLATE_JOB_BY_DIR = {
-    "cabinet": "cabinet",
-    "content": "content",
-    "d2snapshot": "d2snapshot",
-    "document": "document",
-    "folder": "folder",
-    "legacy_snapshots": "snapshot",
-    "snapshot_structure": "snapshot_structure",
-    "vd_structure": "vd_structure",
-}
 
 _OUTPUT_DIR_BY_JOB_TYPE = {
     "cabinet": "cabinet",
@@ -59,19 +48,10 @@ def export_sql_files(config: AppConfig) -> SqlExportResult:
     if target_db not in SUPPORTED_DATABASES:
         raise ValueError(f"Unsupported target_db: {config.sql_export.target_db}")
 
-    enabled_jobs = {job.name for job in config.comparison_jobs if job.enabled}
-    template_jobs = enabled_jobs - GENERATED_JOB_TYPES
-    grouped_templates: dict[Path, dict[str, Path]] = {}
-    if template_jobs:
-        template_dir = config.sql_export.template_dir
-        if not template_dir.exists():
-            raise FileNotFoundError(f"SQL template directory not found: {template_dir}")
-        grouped_templates = _group_templates(template_dir, template_jobs)
-
     output_dir = config.sql_export.output_dir
     generated_files: list[Path] = []
 
-    for relative_path, source_text, target_text in _iter_sql_outputs(config, grouped_templates, source_db, target_db):
+    for relative_path, source_text, target_text in _iter_sql_outputs(config, source_db, target_db):
         source_output = output_dir / "source" / _with_side_name(relative_path, "source")
         target_output = output_dir / "target" / _with_side_name(relative_path, "target")
         source_output.parent.mkdir(parents=True, exist_ok=True)
@@ -85,50 +65,15 @@ def export_sql_files(config: AppConfig) -> SqlExportResult:
 
 def _iter_sql_outputs(
     config: AppConfig,
-    grouped_templates: dict[Path, dict[str, Path]],
     source_db: str,
     target_db: str,
 ):
     yield from _iter_generated_folder_like_outputs(config, source_db, target_db)
     yield from _iter_generated_document_outputs(config, source_db, target_db)
-
-    folder_custom_types = sorted(config.type_overrides.get("folder", {}).keys())
-    cabinet_custom_types = sorted(config.type_overrides.get("cabinet", {}).keys())
-    for relative_path, dialect_templates in grouped_templates.items():
-        source_template = dialect_templates[source_db]
-        target_template = dialect_templates[target_db]
-        source_text = source_template.read_text(encoding="utf-8")
-        target_text = target_template.read_text(encoding="utf-8")
-
-        if relative_path.as_posix() == "cabinet/SQL02_{side}_dm_cabinet.sql" and cabinet_custom_types:
-            continue
-
-        if relative_path.as_posix() == "folder/SQL04_{side}_dm_folder.sql" and folder_custom_types:
-            continue
-
-        if relative_path.parts and relative_path.parts[0] in GENERATED_JOB_TYPES:
-            continue
-
-        yield _template_output_relative_path(config, relative_path, _object_type_from_template_name(relative_path.name)), source_text, target_text
-
-
-def _group_templates(template_dir: Path, enabled_jobs: set[str]) -> dict[Path, dict[str, Path]]:
-    grouped: dict[Path, dict[str, Path]] = {}
-    for path in sorted(template_dir.rglob("*.sql")):
-        job_name = _TEMPLATE_JOB_BY_DIR.get(path.parent.name)
-        if not job_name or job_name not in enabled_jobs:
-            continue
-        lowered = path.stem.lower()
-        if "_source_" in lowered:
-            relative_path = path.relative_to(template_dir).with_name(_logical_template_name(path.name))
-            grouped.setdefault(relative_path, {})["oracle"] = path
-        elif "_target_" in lowered:
-            relative_path = path.relative_to(template_dir).with_name(_logical_template_name(path.name))
-            grouped.setdefault(relative_path, {})["sqlserver"] = path
-    missing = [str(path) for path, dialects in grouped.items() if {"oracle", "sqlserver"} - set(dialects)]
-    if missing:
-        raise ValueError(f"SQL templates missing dialect pair: {', '.join(missing)}")
-    return grouped
+    yield from _iter_generated_content_outputs(config, source_db, target_db)
+    yield from _iter_generated_vd_structure_outputs(config, source_db, target_db)
+    yield from _iter_generated_standard_single_type_outputs(config, source_db, target_db)
+    yield from _iter_generated_snapshot_structure_outputs(config, source_db, target_db)
 
 
 def _iter_generated_folder_like_outputs(config: AppConfig, source_db: str, target_db: str):
@@ -179,6 +124,57 @@ def _iter_generated_document_outputs(config: AppConfig, source_db: str, target_d
         )
 
 
+def _iter_generated_content_outputs(config: AppConfig, source_db: str, target_db: str):
+    enabled_job_types = {job.type for job in config.comparison_jobs if job.enabled}
+    if "content" not in enabled_job_types:
+        return
+    object_name = _resolved_sql_object_name(config, "content", "dmr_content") or "dmr_content"
+    yield (
+        _sql_output_relative_path(config, "content", object_name),
+        _render_content_sql(config, source_db, "source"),
+        _render_content_sql(config, target_db, "target"),
+    )
+
+
+def _iter_generated_vd_structure_outputs(config: AppConfig, source_db: str, target_db: str):
+    enabled_job_types = {job.type for job in config.comparison_jobs if job.enabled}
+    if "vd_structure" not in enabled_job_types:
+        return
+    object_name = _resolved_sql_object_name(config, "vd_structure", "dmr_containment") or "dmr_containment"
+    yield (
+        _sql_output_relative_path(config, "vd_structure", object_name),
+        _render_vd_structure_sql(source_db),
+        _render_vd_structure_sql(target_db),
+    )
+
+
+def _iter_generated_standard_single_type_outputs(config: AppConfig, source_db: str, target_db: str):
+    enabled_job_types = {job.type for job in config.comparison_jobs if job.enabled}
+    for job_type in ("d2snapshot", "snapshot"):
+        if job_type not in enabled_job_types:
+            continue
+        object_name = _resolved_sql_object_name(config, job_type, None)
+        if not object_name:
+            continue
+        yield (
+            _sql_output_relative_path(config, job_type, object_name),
+            _render_standard_single_type_sql(config, job_type, object_name, source_db),
+            _render_standard_single_type_sql(config, job_type, object_name, target_db),
+        )
+
+
+def _iter_generated_snapshot_structure_outputs(config: AppConfig, source_db: str, target_db: str):
+    enabled_job_types = {job.type for job in config.comparison_jobs if job.enabled}
+    if "snapshot_structure" not in enabled_job_types:
+        return
+    object_name = _resolved_sql_object_name(config, "snapshot_structure", "dm_assembly") or "dm_assembly"
+    yield (
+        _sql_output_relative_path(config, "snapshot_structure", object_name),
+        _render_snapshot_structure_sql(source_db),
+        _render_snapshot_structure_sql(target_db),
+    )
+
+
 def _standard_type_name(config: AppConfig, job_type: str, fallback: str) -> str:
     standard = config.standard_definitions.get(job_type)
     return standard.standard_type_name if standard and standard.standard_type_name else fallback
@@ -188,16 +184,6 @@ def _sql_output_relative_path(config: AppConfig, job_type: str, object_type: str
     prefix = config.sql_export.file_prefixes.get(job_type) or _DEFAULT_SQL_FILE_PREFIXES.get(job_type, "SQL")
     output_dir_name = _OUTPUT_DIR_BY_JOB_TYPE.get(job_type, job_type)
     return Path(output_dir_name) / f"{prefix}_{{side}}_{object_type}.sql"
-
-
-def _template_output_relative_path(config: AppConfig, relative_path: Path, object_type: str | None) -> Path:
-    job_type = _TEMPLATE_JOB_BY_DIR.get(relative_path.parent.name)
-    if not job_type:
-        return relative_path
-    resolved_object_name = _resolved_sql_object_name(config, job_type, object_type)
-    if not resolved_object_name:
-        return relative_path
-    return _sql_output_relative_path(config, job_type, resolved_object_name)
 
 
 def _resolved_sql_object_name(config: AppConfig, job_type: str, object_type: str | None) -> str | None:
@@ -218,12 +204,6 @@ def _with_side_name(path_or_name: Path | str, side: str) -> Path | str:
         .replace("_source_", f"_{side}_")
         .replace("_target_", f"_{side}_")
     )
-
-
-def _logical_template_name(name: str) -> str:
-    return name.replace("_source_", "_{side}_").replace("_target_", "_{side}_")
-
-
 def _replace_folder_object_type_condition(sql_text: str, object_type: str, dialect: str) -> str:
     literal = f"'{object_type}'" if dialect == "oracle" else f"N'{object_type}'"
     return re.sub(
@@ -249,15 +229,6 @@ def _parent_override_name(config: AppConfig, job_type: str) -> str | None:
     for object_type, override in config.type_overrides.get(job_type, {}).items():
         if override.use_as_parent:
             return object_type
-    return None
-
-
-def _object_type_from_template_name(name: str) -> str | None:
-    stem = Path(name).stem
-    lowered = stem.lower()
-    for marker in ("_source_", "_target_", "_{side}_"):
-        if marker in lowered:
-            return stem[lowered.index(marker) + len(marker):] or None
     return None
 
 
@@ -295,7 +266,13 @@ def _build_single_attribute_expressions(attributes: list[str], dialect: str) -> 
     return expressions
 
 
-def _build_repeat_attribute_expressions(attributes: list[str], dialect: str, *, sqlserver_order_by_folder_id: bool = False) -> list[str]:
+def _build_repeat_attribute_expressions(
+    attributes: list[str],
+    dialect: str,
+    *,
+    sqlserver_order_by_folder_id: bool = False,
+    order_by_i_position: bool = False,
+) -> list[str]:
     expressions: list[str] = []
     for attr in attributes:
         order_by = f"rp.{attr}"
@@ -303,6 +280,8 @@ def _build_repeat_attribute_expressions(attributes: list[str], dialect: str, *, 
         if attr == "object_name":
             value_expr = "f.object_name"
             order_by = "rp.i_folder_id"
+        if order_by_i_position:
+            order_by = "rp.i_position DESC"
         elif dialect == "sqlserver" and sqlserver_order_by_folder_id:
             order_by = "rp.i_folder_id"
         if dialect == "oracle":
@@ -310,7 +289,7 @@ def _build_repeat_attribute_expressions(attributes: list[str], dialect: str, *, 
                 "LISTAGG(NULLIF(TRIM(TO_CHAR("
                 f"{value_expr}"
                 ")), ''), '|')\n"
-                f"            WITHIN GROUP (ORDER BY {order_by}) AS {attr},"
+                f"            WITHIN GROUP (ORDER BY {order_by}) AS {attr}"
             )
         else:
             convert_expr = f"CONVERT(nvarchar(max), {value_expr})"
@@ -320,17 +299,18 @@ def _build_repeat_attribute_expressions(attributes: list[str], dialect: str, *, 
                 "STRING_AGG(NULLIF(LTRIM(RTRIM("
                 f"{convert_expr}"
                 ")), N''), N'|')\n"
-                f"            WITHIN GROUP (ORDER BY {order_by}) AS {attr},"
+                f"            WITHIN GROUP (ORDER BY {order_by}) AS {attr}"
             )
-    if expressions:
-        expressions[-1] = expressions[-1].removesuffix(",")
     return expressions
 
 
 def _render_document_generated_sql(config: AppConfig, object_type: str, dialect: str, side: str) -> str:
     single_attrs, repeat_attrs = _resolved_document_attributes(config, object_type, side)
-    single_block = ",\n".join(f"    {expr}" for expr in _build_document_single_attribute_expressions(single_attrs, dialect))
-    repeat_block = ",\n\n".join(f"        {expr}" for expr in _build_document_repeat_attribute_expressions(repeat_attrs, dialect))
+    repeat_projection_attrs = list(dict.fromkeys([*[attr for attr in repeat_attrs if attr != "object_name"], "folder_name"]))
+    outer_select_exprs = _build_document_single_attribute_expressions(single_attrs, dialect)
+    outer_select_exprs.extend(f"rp_agg.{attr}" for attr in repeat_projection_attrs)
+    single_block = ",\n".join(f"    {expr}" for expr in outer_select_exprs)
+    repeat_block = ",\n\n".join(f"        {expr}" for expr in _build_document_repeat_attribute_expressions(repeat_projection_attrs, dialect))
     object_type_literal = _sql_string_literal(object_type, dialect)
     if dialect == "oracle":
         return (
@@ -353,6 +333,7 @@ def _render_document_generated_sql(config: AppConfig, object_type: str, dialect:
             "  ON rp_agg.r_object_id = d.r_object_id\n\n"
             "WHERE c.object_name IN ({{CABINET_LIST}})\n"
             f"  AND d.r_object_type = {object_type_literal}\n"
+            "  AND d.r_assembled_from_id = '0000000000000000'\n"
             "  AND d.i_is_deleted = 0\n"
             "  AND c.i_has_folder = 1\n"
             "  AND c.i_is_deleted = 0\n\n"
@@ -376,6 +357,7 @@ def _render_document_generated_sql(config: AppConfig, object_type: str, dialect:
         ") rp_agg\n\n"
         "WHERE c.object_name IN ({{CABINET_LIST}})\n"
         f"  AND d.r_object_type = {object_type_literal}\n"
+        "  AND d.r_assembled_from_id = N'0000000000000000'\n"
         "  AND d.i_is_deleted = 0\n"
         "  AND c.i_has_folder = 1\n"
         "  AND c.i_is_deleted = 0\n\n"
@@ -411,7 +393,7 @@ def _resolved_document_attributes(config: AppConfig, object_type: str, side: str
 
 def _build_document_single_attribute_expressions(attributes: list[str], dialect: str) -> list[str]:
     expressions: list[str] = []
-    repeat_alias_attributes = {"object_name", "r_version_label"}
+    repeat_alias_attributes = {"r_version_label"}
     for attr in attributes:
         if attr in repeat_alias_attributes:
             expressions.append(f"rp_agg.{attr}")
@@ -428,7 +410,273 @@ def _build_document_single_attribute_expressions(attributes: list[str], dialect:
 
 
 def _build_document_repeat_attribute_expressions(attributes: list[str], dialect: str) -> list[str]:
-    return _build_repeat_attribute_expressions(attributes, dialect, sqlserver_order_by_folder_id=(dialect == "sqlserver"))
+    expressions: list[str] = []
+    for attr in attributes:
+        order_by = "rp.i_position DESC"
+        value_expr = f"rp.{attr}"
+        if attr == "folder_name":
+            value_expr = "f.object_name"
+        if dialect == "oracle":
+            expressions.append(
+                "LISTAGG(NULLIF(TRIM(TO_CHAR("
+                f"{value_expr}"
+                ")), ''), '|')\n"
+                f"            WITHIN GROUP (ORDER BY {order_by}) AS {attr}"
+            )
+        else:
+            convert_expr = f"CONVERT(nvarchar(max), {value_expr})"
+            if _is_date_like_attribute(attr):
+                convert_expr = f"CONVERT(nvarchar(19), {value_expr}, 120)"
+            expressions.append(
+                "STRING_AGG(NULLIF(LTRIM(RTRIM("
+                f"{convert_expr}"
+                ")), N''), N'|')\n"
+                f"            WITHIN GROUP (ORDER BY {order_by}) AS {attr}"
+            )
+    return expressions
+
+
+def _render_content_sql(config: AppConfig, dialect: str, side: str) -> str:
+    standard = config.standard_definitions.get("content")
+    selected_attributes = list(standard.single_attributes if standard else [])
+    selected_attributes = [attr for attr in selected_attributes if attr not in {"parent_id", "object_name"}]
+    parent_cte_name = "source_parent" if side == "source" else "target_parent"
+    parent_agg_expr = (
+        "LISTAGG(parent_id, '|') WITHIN GROUP (ORDER BY parent_id) AS parent_id"
+        if dialect == "oracle"
+        else "STRING_AGG(CONVERT(nvarchar(max), parent_id), N'|')\n            WITHIN GROUP (ORDER BY parent_id) AS parent_id"
+    )
+    select_lines = ["    pa.parent_id"] + [f"    r.{attr}" for attr in selected_attributes]
+    select_block = ",\n".join(select_lines)
+    return (
+        f"WITH {parent_cte_name} AS (\n"
+        "    SELECT DISTINCT\n"
+        "        cr.r_object_id,\n"
+        "        cr.parent_id\n"
+        "    FROM dmr_content_r cr\n"
+        "    JOIN dm_document_sp s\n"
+        "      ON s.r_object_id = cr.parent_id\n"
+        "    JOIN dm_cabinet_sp c\n"
+        "      ON c.r_object_id = s.i_cabinet_id\n"
+        "    WHERE c.object_name IN ({{CABINET_LIST}})\n"
+        "      AND s.i_is_deleted = 0\n"
+        "      AND c.i_has_folder = 1\n"
+        "      AND c.i_is_deleted = 0\n"
+        "),\n"
+        "parent_agg AS (\n"
+        "    SELECT\n"
+        "        r_object_id,\n"
+        f"        {parent_agg_expr}\n"
+        f"    FROM {parent_cte_name}\n"
+        "    GROUP BY r_object_id\n"
+        ")\n"
+        "SELECT\n"
+        f"{select_block}\n"
+        "FROM dmr_content_sp r\n"
+        "JOIN parent_agg pa\n"
+        "  ON pa.r_object_id = r.r_object_id\n"
+        "WHERE r.rendition IN (0, 1, 2,3)\n"
+        "ORDER BY\n"
+        "    r.r_object_id,\n"
+        "    r.rendition,\n"
+        "    r.full_format\n"
+    )
+
+
+def _render_vd_structure_sql(dialect: str) -> str:
+    if dialect == "oracle":
+        return (
+            "SELECT\n"
+            "  dc.parent_id,\n"
+            "  dd1.object_name AS parent_name,\n"
+            "  dc.component_id,\n"
+            "  dd2.object_name AS component_name,\n"
+            "  dc.r_object_id,\n"
+            "  dc.version_label,\n"
+            "  dc.order_no,\n"
+            "  dc.use_node_ver_label,\n"
+            "  dc.follow_assembly,\n"
+            "  dc.copy_child\n"
+            "FROM dmr_containment_sp dc\n"
+            "JOIN dm_document_sp dd1\n"
+            "  ON dc.parent_id = dd1.r_object_id\n"
+            "JOIN dm_document_sp dd2\n"
+            "  ON dc.component_id = dd2.r_object_id\n"
+            "JOIN dm_cabinet_sp c\n"
+            "  ON dd1.i_cabinet_id = c.r_object_id\n"
+            "WHERE c.object_name IN ({{CABINET_LIST}})\n"
+            "  AND dd1.i_is_deleted = 0\n"
+            "  AND dd2.i_is_deleted = 0\n"
+            "  AND c.i_is_deleted = 0\n"
+            "ORDER BY dd1.object_name DESC, dd2.object_name DESC\n"
+        )
+    return (
+        "SELECT\n"
+        "    dc.parent_id,\n"
+        "    dd1.object_name AS parent_name,\n"
+        "    dc.component_id,\n"
+        "    dd2.object_name AS component_name,\n"
+        "    dc.r_object_id,\n"
+        "    dc.version_label,\n"
+        "    dc.order_no,\n"
+        "    dc.use_node_ver_label,\n"
+        "    dc.follow_assembly,\n"
+        "    dc.copy_child\n"
+        "FROM dmr_containment_sp AS dc\n"
+        "JOIN dm_document_sp AS dd1\n"
+        "  ON dc.parent_id = dd1.r_object_id\n"
+        "JOIN dm_document_sp AS dd2\n"
+        "  ON dc.component_id = dd2.r_object_id\n"
+        "JOIN dm_cabinet_sp AS c\n"
+        "  ON dd1.i_cabinet_id = c.r_object_id\n"
+        "WHERE c.object_name IN ({{CABINET_LIST}})\n"
+        "  AND dd1.i_is_deleted = 0\n"
+        "  AND dd2.i_is_deleted = 0\n"
+        "  AND c.i_is_deleted = 0\n"
+        "ORDER BY dd1.object_name DESC, dd2.object_name DESC;\n"
+    )
+
+
+def _render_standard_single_type_sql(config: AppConfig, job_type: str, object_name: str, dialect: str) -> str:
+    standard = config.standard_definitions.get(job_type)
+    single_attrs = list(standard.single_attributes if standard else [])
+    repeat_attrs = list(standard.repeat_attributes if standard else [])
+    outer_select_exprs = _build_standard_single_type_single_expressions(single_attrs)
+    outer_select_exprs.extend(f"rp_agg.{attr}" for attr in repeat_attrs)
+    single_block = ",\n".join(f"    {expr}" for expr in outer_select_exprs)
+    repeat_block = ",\n".join(
+        f"        {expr}"
+        for expr in _build_repeat_attribute_expressions(
+            repeat_attrs,
+            dialect,
+            sqlserver_order_by_folder_id=(dialect == "sqlserver"),
+            order_by_i_position=(job_type == "snapshot"),
+        )
+    )
+    object_type_literal = _sql_string_literal(object_name, dialect)
+    type_filter = "" if job_type == "snapshot" else f"  AND d.r_object_type = {object_type_literal}\n"
+    exists_clause = (
+        "  AND EXISTS (\n"
+        "      SELECT 1\n"
+        "      FROM dm_assembly_sp da\n"
+        "      WHERE da.book_id = d.r_object_id\n"
+        "  )\n"
+    )
+    table_alias = f"{object_name}_sp"
+    rp_alias = f"{object_name}_rp"
+    if dialect == "oracle":
+        return (
+            "SELECT\n"
+            f"{single_block}\n"
+            f"FROM {table_alias} d\n"
+            "JOIN dm_cabinet_sp c\n"
+            "  ON d.i_cabinet_id = c.r_object_id\n"
+            "LEFT JOIN (\n"
+            "    SELECT\n"
+            "        rp.r_object_id,\n"
+            f"{repeat_block}\n"
+            f"    FROM {rp_alias} rp\n"
+            "    GROUP BY rp.r_object_id\n"
+            ") rp_agg\n"
+            "  ON rp_agg.r_object_id = d.r_object_id\n"
+            "WHERE c.object_name IN ({{CABINET_LIST}})\n"
+            f"{type_filter}"
+            "  AND d.i_is_deleted = 0\n"
+            "  AND c.i_has_folder = 1\n"
+            "  AND c.i_is_deleted = 0\n"
+            f"{exists_clause}"
+            "ORDER BY d.object_name DESC\n"
+        )
+    return (
+        "SELECT\n"
+        f"{single_block}\n"
+        f"FROM {table_alias} d\n"
+        "JOIN dm_cabinet_sp c\n"
+        "  ON d.i_cabinet_id = c.r_object_id\n"
+        "LEFT JOIN (\n"
+        "    SELECT\n"
+        "        rp.r_object_id,\n"
+        f"{repeat_block}\n"
+        f"    FROM {rp_alias} rp\n"
+        "    GROUP BY rp.r_object_id\n"
+        ") rp_agg\n"
+        "  ON rp_agg.r_object_id = d.r_object_id\n"
+        "WHERE c.object_name IN ({{CABINET_LIST}})\n"
+        f"{type_filter}"
+        "  AND d.i_is_deleted = 0\n"
+        "  AND c.i_has_folder = 1\n"
+        "  AND c.i_is_deleted = 0\n"
+        f"{exists_clause}"
+        "ORDER BY d.object_name DESC\n"
+    )
+
+
+def _build_standard_single_type_single_expressions(attributes: list[str]) -> list[str]:
+    repeat_alias_attrs = {
+        "r_version_label",
+        "authors",
+        "keywords",
+        "a_effective_date",
+        "a_effective_flag",
+        "a_effective_label",
+        "a_expiration_date",
+        "a_extended_properties",
+        "a_publish_formats",
+        "i_folder_id",
+        "i_retainer_id",
+        "r_aspect_name",
+        "r_component_label",
+        "r_composite_id",
+        "r_composite_label",
+        "r_order_no",
+    }
+    expressions: list[str] = []
+    for attr in attributes:
+        if attr in repeat_alias_attrs:
+            expressions.append(f"rp_agg.{attr}")
+        else:
+            expressions.append(f"d.{attr}")
+    return expressions
+
+
+def _render_snapshot_structure_sql(dialect: str) -> str:
+    d2_literal = _sql_string_literal("d2c_snapshot", dialect)
+    legacy_doc_literal = _sql_string_literal("dm_document", dialect)
+    return (
+        "SELECT\n"
+        "    ds.r_object_type AS snapshot_type,\n"
+        "    da.book_id,\n"
+        "    da.parent_id,\n"
+        "    da.component_id,\n"
+        "    da.component_chron_id,\n"
+        "    da.order_no,\n"
+        "    da.depth_no,\n"
+        "    da.path_name,\n"
+        "    da.r_object_id,\n"
+        "    da.a_contain_type,\n"
+        "    da.a_contain_desc,\n"
+        "    da.i_partition,\n"
+        "    da.i_is_replica,\n"
+        "    da.i_vstamp\n"
+        "FROM dm_assembly_sp da\n"
+        "JOIN dm_sysobject_sp ds\n"
+        "  ON ds.r_object_id = da.book_id\n"
+        "WHERE ds.i_is_deleted = 0\n"
+        "  AND ds.i_has_folder = 1\n"
+        "  AND EXISTS (\n"
+        "      SELECT 1\n"
+        "      FROM dm_cabinet_sp c\n"
+        "      WHERE c.r_object_id = ds.i_cabinet_id\n"
+        "        AND c.object_name IN ({{CABINET_LIST}})\n"
+        "        AND c.i_has_folder = 1\n"
+        "        AND c.i_is_deleted = 0\n"
+        "  )\n"
+        "ORDER BY\n"
+        "    da.book_id,\n"
+        "    da.depth_no,\n"
+        "    da.order_no,\n"
+        "    da.r_object_id\n"
+    )
 
 
 def _is_date_like_attribute(attr: str) -> bool:
@@ -450,9 +698,11 @@ def _augment_folder_like_sql(config: AppConfig, job_type: str, object_type: str,
 
 def _render_folder_like_sql(config: AppConfig, job_type: str, object_type: str, dialect: str, side: str) -> str:
     single_attrs, repeat_attrs = _resolved_folder_like_attributes(config, job_type, object_type, side)
-    single_block = ",\n".join(f"    {expr}" for expr in _build_folder_like_single_attribute_expressions(single_attrs))
+    outer_select_exprs = _build_folder_like_single_attribute_expressions(single_attrs)
+    outer_select_exprs.extend(f"rp_agg.{attr}" for attr in repeat_attrs)
+    single_block = ",\n".join(f"    {expr}" for expr in outer_select_exprs)
     repeat_block = ",\n\n".join(
-        f"        {expr}" for expr in _build_repeat_attribute_expressions(repeat_attrs, dialect, sqlserver_order_by_folder_id=True)
+        f"        {expr}" for expr in _build_repeat_attribute_expressions(repeat_attrs, dialect, order_by_i_position=True)
     )
     if job_type == "cabinet":
         return _render_cabinet_sql(single_block, repeat_block, object_type, dialect)

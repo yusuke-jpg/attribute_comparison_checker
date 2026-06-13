@@ -1,8 +1,8 @@
-﻿SELECT
+SELECT
     /* ===== 基本属性 ===== */
     d.r_object_id,
     d.r_object_type,
-    rp_agg.folder_name,
+    rp_agg.object_name,
     d.object_name,
 
     rp_agg.r_version_label,
@@ -181,7 +181,7 @@ LEFT JOIN (
             WITHIN GROUP (ORDER BY rp.i_folder_id) AS i_folder_id,
 
         STRING_AGG(NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(max), f.object_name))), N''), N'|')
-            WITHIN GROUP (ORDER BY rp.i_folder_id) AS folder_name,
+            WITHIN GROUP (ORDER BY rp.i_folder_id) AS object_name,
 
         STRING_AGG(NULLIF(LTRIM(RTRIM(CONVERT(nvarchar(max), rp.i_retainer_id))), N''), N'|')
             WITHIN GROUP (ORDER BY rp.i_folder_id) AS i_retainer_id,

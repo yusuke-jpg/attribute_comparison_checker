@@ -1,6 +1,6 @@
 SELECT
     d.r_object_id,
-    rp_agg.folder_name,
+    rp_agg.object_name,
     d.object_name,
     rp_agg.r_version_label,
     d.owner_name,
@@ -132,7 +132,7 @@ LEFT JOIN (
         LISTAGG(rp.keywords, ',')              WITHIN GROUP (ORDER BY rp.keywords)              AS keywords,
 
         LISTAGG(rp.i_folder_id, ',')           WITHIN GROUP (ORDER BY rp.i_folder_id)           AS i_folder_id,
-        LISTAGG(f.object_name, ',')            WITHIN GROUP (ORDER BY rp.i_folder_id)           AS folder_name
+        LISTAGG(f.object_name, ',')            WITHIN GROUP (ORDER BY rp.i_folder_id)           AS object_name
     FROM dm_document_rp rp
     LEFT JOIN dm_folder_sp f
       ON f.r_object_id = rp.i_folder_id

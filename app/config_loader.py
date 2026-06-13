@@ -65,7 +65,6 @@ def load_config(config_path: str | Path) -> AppConfig:
         sql_export=SqlExportConfig(
             source_db=str(sql_export_data.get("source_db", "oracle") or "oracle").lower(),
             target_db=str(sql_export_data.get("target_db", "sqlserver") or "sqlserver").lower(),
-            template_dir=(root_dir / sql_export_data.get("template_dir", "./sql")).resolve(),
             output_dir=(root_dir / sql_export_data.get("output_dir", "./output/sql")).resolve(),
             file_prefixes=_load_sql_file_prefixes(sql_export_data.get("file_prefixes", {}) or {}),
         ),
