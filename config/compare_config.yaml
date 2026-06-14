@@ -104,15 +104,29 @@ global:
       - r_order_no
       - r_version_label
       exclude_attributes:
+      - i_antecedent_id
+      - i_cabinet_id
+      - i_chronicle_id
+      - i_contents_id
+      - r_alias_set_id
+      - r_assembled_from_id
       - r_creator_name
       - r_is_public
       - r_modifier
       - r_object_id
+      - r_policy_id
       exclude_attribute_details:
         r_is_public: ACLによって変わる値。ACL名の差分は見ているので、この属性は比較対象外とする。
         r_creator_name: 作成者名。移行時は移行者になるため差異が発生する。
         r_modifier: 更新者。作成者名。移行時はdmadminになるため差異が発生する。
         r_object_id: オブジェクトID.移行先出採番されるため差異が発生する。
+        i_antecedent_id: IDは移行先で再度採番されるため、比較対象外。
+        i_cabinet_id: IDは移行先で再度採番されるため、比較対象外。
+        i_chronicle_id: IDは移行先で再度採番されるため、比較対象外。
+        i_contents_id: IDは移行先で再度採番されるため、比較対象外。
+        r_alias_set_id: IDは移行先で再度採番されるため、比較対象外。
+        r_assembled_from_id: IDは移行先で再度採番されるため、比較対象外。
+        r_policy_id: IDは移行先で再度採番されるため、比較対象外。
       attribute_mappings: []
       target_only_attributes: []
     folder:
@@ -212,6 +226,7 @@ global:
       exclude_attributes:
       - r_creator_name
       - r_is_public
+      - r_link_cnt
       - r_modifier
       - r_object_id
       exclude_attribute_details:
@@ -219,6 +234,7 @@ global:
         r_creator_name: 作成者名。移行時は移行ユーザになるため差異が発生する。
         r_modifier: 更新者。移行時は作成者になるため差異が発生する。
         r_object_id: オブジェクトID.移行先出採番されるため差異が発生する。
+        r_link_cnt: フォルダ配下の文書数だが、移行元が正しくない値になる場合があるため除外する。
       attribute_mappings: []
       target_only_attributes: []
     document:
@@ -315,6 +331,7 @@ global:
       - r_version_label
       exclude_attributes:
       - r_creator_name
+      - r_is_public
       - r_link_cnt
       - r_link_high_cnt
       - r_object_id
@@ -323,6 +340,7 @@ global:
         r_link_cnt: VD時の子文書数。ただし移行元のデータが壊れている現象があり、移行先で正しい値になるため、比較対象外とする。
         r_link_high_cnt: VD時の最大子文書数。ただし移行元のデータが壊れている現象があり、移行先で正しい値になるため、比較対象外とする。
         r_creator_name: 作成者。移行時は移行者のユーザ名になるため差異が発生する。
+        r_is_public: ACLによって変わる値。ACL名の差分は見ているので、この属性は比較対象外とする。
       attribute_mappings: []
       target_only_attributes: []
     content:
@@ -393,15 +411,19 @@ global:
       - format
       - i_vstamp
       - parent_count
+      - rendition
       - set_client
       - set_file
+      - set_time
       exclude_attribute_details:
         data_ticket: コンテンツ取得時に内部で使用しているチケット。移行元と移行先で変わる。
         format: dm_formatのr_object_idが表示。移行元と移行先で変わる。
-        set_client: コンテンツを取得した際の日時。移行元と移行先で変わる。
+        set_client: コンテンツを取得したクライアントマシン名。移行元と移行先で差異が発生する。
         set_file: コンテンツを取得した際のファイルパス。移行元と移行先で変わる。
         i_vstamp: 更新回数。移行時は0となる。
         parent_count: コンテンツが紐づく親オブジェクト数。移行時は1コンテンツに1オブジェクトとなるため差異が発生する。
+        set_time: コンテンツを取得した日時。移行元と移行先で差異が発生する。
+        rendition: 移行元が正しい値出ない場合がある。そのため差異が発生する。そのため除外とする。
       attribute_mappings: []
       target_only_attributes: []
     d2snapshot:

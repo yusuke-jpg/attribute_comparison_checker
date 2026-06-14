@@ -20,10 +20,12 @@ python gui.py
 
 - ジョブ単位の比較実行
 - 標準タイプ / カスタムタイプ / 親タイプを持つ属性設定
-- 比較対象外属性、マッピング、移行先追加属性の管理
+- 比較対象外属性、比較対象外説明、マッピング、移行先追加属性の管理
 - Documentum Dump からの属性候補読込
 - source / target SQL 出力
 - result / error / warning / summary の CSV 出力
+- 設定変更の autosave
+- 画面サイズの表示と復元
 
 ## 対象ジョブ
 
@@ -52,6 +54,7 @@ python gui.py
   - カスタムタイプ
   - 親タイプ
   - job override
+  - 画面サイズ
 
 ## 現在の主要仕様
 
@@ -74,6 +77,23 @@ python gui.py
   - 列順は `sre_A, tgt_A, sre_B, tgt_B`
 - `ref_` 列
   - 比較対象外だが確認用に result.csv へ出す参照列
+- GUI の設定変更
+  - 通常操作は autosave で即時保存される
+  - `設定保存` は明示保存用として残す
+- 画面サイズ
+  - 画面下に `現在サイズ: 幅 x 高さ` を表示
+  - `compare_config.local.yaml` に保存し、次回起動時に復元
+
+## Jobごとの idcorr の見方
+
+- `snapshot`
+  - Revision idcorr で同一文書参照を確認
+  - `dm_assembly` に存在するレコードのみ比較対象
+- `vd_structure`
+  - `component_id` は Revision idcorr で同一文書参照を確認
+  - `parent_id` は idcorr 変換比較の対象外
+- `snapshot_structure`
+  - `component_id` と `parent_id` は Revision idcorr で同一文書参照を確認
 
 ## 主な構成
 
