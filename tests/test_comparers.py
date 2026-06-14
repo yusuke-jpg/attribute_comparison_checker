@@ -769,6 +769,57 @@ class ComparerTests(unittest.TestCase):
             app.job_target_only_models["document"],
         )
 
+    def test_gui_propagate_standard_excludes_to_parent_and_children(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_scope_states = {
+            "document": {
+                "standard": {"exclude": ["std_a"], "mappings": [], "target_only": [], "use_as_parent": False},
+                "dt_all_document": {"exclude": ["parent_only"], "mappings": [], "target_only": [], "use_as_parent": True},
+                "dt_reg_document": {"exclude": ["child_only"], "mappings": [], "target_only": [], "use_as_parent": False},
+            }
+        }
+        app._propagate_scope_list_values("document", "standard", "exclude")
+        self.assertEqual(["parent_only", "std_a"], app.job_scope_states["document"]["dt_all_document"]["exclude"])
+        self.assertEqual(["child_only", "std_a"], app.job_scope_states["document"]["dt_reg_document"]["exclude"])
+
+    def test_gui_remove_standard_excludes_from_parent_and_children(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_active_scope_keys = {"document": "standard"}
+        app.job_scope_states = {
+            "document": {
+                "standard": {"exclude": ["std_a"], "mappings": [], "target_only": [], "use_as_parent": False},
+                "dt_all_document": {"exclude": ["parent_only", "std_a"], "mappings": [], "target_only": [], "use_as_parent": True},
+                "dt_reg_document": {"exclude": ["child_only", "std_a"], "mappings": [], "target_only": [], "use_as_parent": False},
+            }
+        }
+        app._propagate_scope_attribute_removal("document", "exclude", ["std_a"])
+        self.assertEqual([], app.job_scope_states["document"]["standard"]["exclude"])
+        self.assertEqual(["parent_only"], app.job_scope_states["document"]["dt_all_document"]["exclude"])
+        self.assertEqual(["child_only"], app.job_scope_states["document"]["dt_reg_document"]["exclude"])
+
+    def test_gui_propagate_standard_mappings_distinct_to_parent_and_children(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.job_scope_states = {
+            "document": {
+                "standard": {
+                    "exclude": [],
+                    "mappings": [{"name": "m1", "source": "r_object_id", "target": "att_legacy_object_id_2026"}],
+                    "target_only": [],
+                    "use_as_parent": False,
+                },
+                "dt_all_document": {"exclude": [], "mappings": [], "target_only": [], "use_as_parent": True},
+                "dt_reg_document": {
+                    "exclude": [],
+                    "mappings": [{"name": "existing", "source": "other", "target": "other_tgt"}],
+                    "target_only": [],
+                    "use_as_parent": False,
+                },
+            }
+        }
+        app._propagate_scope_mappings("document", "standard")
+        self.assertEqual(1, len(app.job_scope_states["document"]["dt_all_document"]["mappings"]))
+        self.assertEqual(2, len(app.job_scope_states["document"]["dt_reg_document"]["mappings"]))
+
     def test_gui_scope_switch_saves_previous_scope_not_selected_scope(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.job_scope_states = {

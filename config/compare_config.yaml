@@ -304,6 +304,8 @@ global:
       exclude_attributes:
       - acl_domain
       - acl_name
+      - r_link_cnt
+      - r_link_high_cnt
       - r_object_id
       attribute_mappings: []
       target_only_attributes: []
