@@ -57,6 +57,7 @@ def run_content_compare(job: JobConfig, source_path: Path, target_path: Path, id
         attributes = _content_attributes(
             fetch_column_names(connection, "source_content"),
             fetch_column_names(connection, "target_content"),
+            job.exclude_attributes,
         )
         _create_content_diff_table(connection, attributes)
         matched_rows = load_duckdb_rows(connection, "select * from content_matched_with_diff")
@@ -196,10 +197,10 @@ def _find_missing_revision_content(connection) -> list[dict[str, str]]:
     )
 
 
-def _content_attributes(source_columns: list[str], target_columns: list[str]) -> list[str]:
+def _content_attributes(source_columns: list[str], target_columns: list[str], exclude_attributes: list[str] | None = None) -> list[str]:
     source_cols = set(source_columns)
     target_cols = set(target_columns)
-    excluded = {"r_object_id", "parent_id"}
+    excluded = {"r_object_id", "parent_id", *(exclude_attributes or [])}
     return sorted((source_cols & target_cols) - excluded)
 
 

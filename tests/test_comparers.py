@@ -2084,6 +2084,47 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual("BOTH_REVISION_CONTENT_MISSING", artifacts.warnings[0].warning_code)
             self.assertEqual("both", artifacts.warnings[0].details["missing_side"])
 
+    def test_content_compare_respects_exclude_attributes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source_content.csv"
+            target_path = root / "target_content.csv"
+            idcorr_path.write_text("Revision,SRC_DOC_1,TGT_DOC_1\n", encoding="utf-8")
+            source_path.write_text(
+                "r_object_id,parent_id,full_format,data_ticket,set_client,set_file,set_time,format,i_vstamp,parent_count,rendition,title\n"
+                "SRC_CNT_1,SRC_DOC_1,pdf,AAA,clientA,fileA,timeA,fmtA,1,2,0,Content A\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "r_object_id,parent_id,full_format,data_ticket,set_client,set_file,set_time,format,i_vstamp,parent_count,rendition,title\n"
+                "TGT_CNT_1,TGT_DOC_1,pdf,BBB,clientB,fileB,timeB,fmtB,9,7,3,Content A\n",
+                encoding="utf-8",
+            )
+            artifacts = run_content_compare(
+                JobConfig(
+                    name="content",
+                    type="content",
+                    exclude_attributes=[
+                        "data_ticket",
+                        "set_client",
+                        "set_file",
+                        "set_time",
+                        "format",
+                        "i_vstamp",
+                        "parent_count",
+                        "rendition",
+                    ],
+                ),
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(1, len(artifacts.results))
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual([], artifacts.results[0].diff_attributes)
+
     def test_vd_structure_compare_matches_root_and_sort_seq(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -2113,6 +2154,34 @@ class ComparerTests(unittest.TestCase):
             self.assertEqual(2, len(artifacts.results))
             self.assertTrue(all(result.result_type == "MATCH" for result in artifacts.results))
             self.assertEqual(0, len(artifacts.errors))
+
+    def test_vd_structure_compare_respects_exclude_attributes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            idcorr_path = root / "idcorr.csv"
+            source_path = root / "source_vd.csv"
+            target_path = root / "target_vd.csv"
+            idcorr_path.write_text("Revision,SRC_DOC_1,TGT_DOC_1\n", encoding="utf-8")
+            source_path.write_text(
+                "parent_id,parent_name,component_id,component_name,r_object_id,version_label,order_no,use_node_ver_label,follow_assembly,copy_child\n"
+                "SRC_PARENT_1,Root VD,SRC_DOC_1,Root Doc,SRC_CONT_1,1.0,0,true,false,false\n",
+                encoding="utf-8",
+            )
+            target_path.write_text(
+                "parent_id,parent_name,component_id,component_name,r_object_id,version_label,order_no,use_node_ver_label,follow_assembly,copy_child\n"
+                "TGT_PARENT_1,Root VD,TGT_DOC_1,Root Doc,TGT_CONT_1,1.0,0,false,false,false\n",
+                encoding="utf-8",
+            )
+            artifacts = run_vd_structure_compare(
+                JobConfig(name="vd_structure", type="vd_structure", exclude_attributes=["use_node_ver_label"]),
+                source_path,
+                target_path,
+                load_idcorr(IdCorrConfig(file=idcorr_path)),
+                MultiValueNormalizeConfig(),
+            )
+            self.assertEqual(1, len(artifacts.results))
+            self.assertEqual("MATCH", artifacts.results[0].result_type)
+            self.assertEqual([], artifacts.results[0].diff_attributes)
 
     def test_folder_like_excludes_object_id_from_diff(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

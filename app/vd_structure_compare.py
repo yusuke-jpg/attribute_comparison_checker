@@ -25,7 +25,7 @@ def run_vd_structure_compare(job: JobConfig, source_path: Path, target_path: Pat
         target_items = _load_vd_index(connection, "target_vd_matched", "source_root_revision")
         source_columns = fetch_column_names(connection, "source_vd")
         target_columns = fetch_column_names(connection, "target_vd")
-        excluded = {"r_object_id", "parent_id", "parent_name", "order_no"}
+        excluded = {"r_object_id", "parent_id", "parent_name", "order_no", *job.exclude_attributes}
         attributes = sorted((set(source_columns) & set(target_columns)) - excluded)
         output_pairs = [(attr, attr) for attr in attributes]
         _create_vd_diff_table(connection, [attr for attr in attributes if attr != "component_id"])
