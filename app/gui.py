@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import yaml
 
-from app.cli import BASE_CONFIG_NAME, CONFIG_DIR, LOCAL_CONFIG_NAME, default_config_path, export_sql_with_config, run_with_config
+from app.cli import BASE_CONFIG_NAME, CONFIG_DIR, LOCAL_CONFIG_NAME, _multi_file_match_key, default_config_path, export_sql_with_config, run_with_config
 from app.version import __version__
 
 
@@ -47,6 +47,7 @@ class ComparisonToolApp:
         self.job_repeat_attribute_models: dict[str, list[str]] = {}
         self.job_exclude_views: dict[str, ttk.Treeview] = {}
         self.job_exclude_models: dict[str, list[str]] = {}
+        self.job_exclude_description_models: dict[str, dict[str, str]] = {}
         self.job_target_only_views: dict[str, ttk.Treeview] = {}
         self.job_target_only_models: dict[str, list[str]] = {}
         self.job_propagate_buttons: dict[tuple[str, str], ttk.Button] = {}
@@ -537,13 +538,16 @@ class ComparisonToolApp:
         propagate_exclude = ttk.Button(exclude_tools, text="下位タイプに属性継承", command=lambda job=job_name: self._propagate_scope_attributes(job, "exclude"))
         propagate_exclude.grid(row=0, column=2, padx=(8, 0))
         self.job_propagate_buttons[(job_name, "exclude")] = propagate_exclude
-        exclude_tree = ttk.Treeview(exclude_frame, columns=("attribute_name",), show="headings", height=5, style="HeaderColor.Treeview")
+        exclude_tree = ttk.Treeview(exclude_frame, columns=("attribute_name", "description"), show="headings", height=5, style="HeaderColor.Treeview")
         exclude_tree.heading("attribute_name", text="属性名")
-        exclude_tree.column("attribute_name", width=200, anchor="w")
+        exclude_tree.heading("description", text="説明")
+        exclude_tree.column("attribute_name", width=140, anchor="w")
+        exclude_tree.column("description", width=220, anchor="w")
         exclude_tree.grid(row=1, column=0, sticky="nsew")
         self._attach_tree_scrollbars(exclude_frame, exclude_tree, 1, 0)
         self.job_exclude_views[job_name] = exclude_tree
         self.job_exclude_models[job_name] = []
+        self.job_exclude_description_models[job_name] = {}
 
         mapping_frame = ttk.LabelFrame(target_only_host, text="マッピング一覧", padding=8)
         mapping_frame.grid(row=2, column=0, sticky="nsew", pady=(8, 0))
@@ -782,6 +786,10 @@ class ComparisonToolApp:
 
     def run_comparison(self) -> None:
         self.save_config(self.config_path)
+        errors = self._validate_run_inputs()
+        if errors:
+            messagebox.showerror("実行エラー", "\n".join(errors))
+            return
         self.status_var.set("実行中")
         if self.main_notebook is not None and self.log_tab is not None:
             self.main_notebook.select(self.log_tab)
@@ -818,6 +826,59 @@ class ComparisonToolApp:
         self._append_log(f"SQL出力開始: {self.config_path}")
         thread = threading.Thread(target=self._export_sql_worker, daemon=True)
         thread.start()
+
+    def _validate_run_inputs(self) -> list[str]:
+        errors: list[str] = []
+        jobs_by_name = {job.get("name"): job for job in self.config_data.get("comparison_jobs", []) if job.get("name")}
+        for job_name in JOB_NAMES:
+            job = jobs_by_name.get(job_name, {})
+            if not job or not job.get("enabled", True):
+                continue
+            if job_name in MULTI_FILE_JOB_NAMES:
+                source_dir_value = str(job.get("source_dir", "") or "")
+                target_dir_value = str(job.get("target_dir", "") or "")
+                if not source_dir_value or not target_dir_value:
+                    errors.append(f"{self._job_display_name(job_name)}: 移行元フォルダまたは移行先フォルダが未設定です。")
+                    continue
+                source_dir = Path(source_dir_value)
+                target_dir = Path(target_dir_value)
+                if not source_dir.exists():
+                    errors.append(f"{self._job_display_name(job_name)}: 移行元フォルダが存在しません: {source_dir}")
+                    continue
+                if not target_dir.exists():
+                    errors.append(f"{self._job_display_name(job_name)}: 移行先フォルダが存在しません: {target_dir}")
+                    continue
+                pattern = str(job.get("csv_file_condition", "") or "*.csv").strip() or "*.csv"
+                source_candidates = sorted(source_dir.glob(pattern))
+                target_candidates = sorted(target_dir.glob(pattern))
+                source_candidates = [path for path in source_candidates if "_source_" in path.stem.lower()]
+                target_candidates = [path for path in target_candidates if "_target_" in path.stem.lower()]
+                if not source_candidates:
+                    errors.append(f"{self._job_display_name(job_name)}: 対象の移行元CSVファイルが存在しません: {source_dir} ({pattern})")
+                    continue
+                if not target_candidates:
+                    errors.append(f"{self._job_display_name(job_name)}: 対象の移行先CSVファイルが存在しません: {target_dir} ({pattern})")
+                    continue
+                target_files = {_multi_file_match_key(path.stem, "source_target_name"): path for path in target_candidates}
+                matched = [source_file for source_file in source_candidates if _multi_file_match_key(source_file.stem, "source_target_name") in target_files]
+                if not matched:
+                    errors.append(
+                        f"{self._job_display_name(job_name)}: 移行元と移行先で対応するCSVファイルの組が見つかりません: {source_dir} / {target_dir} ({pattern})"
+                    )
+                continue
+
+            source_value = str(job.get("source", "") or "")
+            target_value = str(job.get("target", "") or "")
+            if not source_value or not target_value:
+                errors.append(f"{self._job_display_name(job_name)}: 移行元ファイル名または移行先ファイル名が未設定です。")
+                continue
+            source_path = Path(source_value)
+            target_path = Path(target_value)
+            if not source_path.exists():
+                errors.append(f"{self._job_display_name(job_name)}: 移行元CSVファイルが存在しません: {source_path}")
+            if not target_path.exists():
+                errors.append(f"{self._job_display_name(job_name)}: 移行先CSVファイルが存在しません: {target_path}")
+        return errors
 
     def _export_sql_worker(self) -> None:
         try:
@@ -946,6 +1007,16 @@ class ComparisonToolApp:
         for index, value in enumerate(values):
             tree.insert("", "end", iid=str(index), values=(value,))
 
+    def _refresh_exclude_table(self, job_name: str) -> None:
+        tree = self.job_exclude_views[job_name]
+        if tree is None:
+            return
+        values = self.job_exclude_models[job_name]
+        descriptions = getattr(self, "job_exclude_description_models", {}).get(job_name, {})
+        tree.delete(*tree.get_children())
+        for index, value in enumerate(values):
+            tree.insert("", "end", iid=str(index), values=(value, descriptions.get(value, "")))
+
     @staticmethod
     def _attach_tree_scrollbars(parent: tk.Misc, tree: ttk.Treeview, row: int, column: int, columnspan: int = 1) -> None:
         yscroll = ttk.Scrollbar(parent, orient="vertical", command=tree.yview)
@@ -1039,6 +1110,11 @@ class ComparisonToolApp:
             self.job_repeat_attribute_models[job_name] = values
         elif kind == "exclude":
             self.job_exclude_models[job_name] = values
+            self.job_exclude_description_models[job_name] = {
+                key: value
+                for key, value in self.job_exclude_description_models.get(job_name, {}).items()
+                if key in values
+            }
         elif kind == "target_only":
             self.job_target_only_models[job_name] = values
         else:
@@ -1066,7 +1142,7 @@ class ComparisonToolApp:
         standard_single: set[str] = set()
         standard_repeat: set[str] = set()
         if job_name in MULTI_FILE_JOB_NAMES and active_scope != "standard":
-            standard_state = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], [], []))
+            standard_state = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], {}, [], []))
             standard_single = set(standard_state["single"])
             standard_repeat = set(standard_state["repeat"])
         singles = list(self.job_single_attribute_models[job_name])
@@ -1173,6 +1249,10 @@ class ComparisonToolApp:
 
             combo = ttk.Combobox(dialog, textvariable=selected_var, values=values, width=50, postcommand=refresh_candidates)
             combo.grid(row=0, column=1, sticky="ew", padx=8, pady=(8, 8))
+        description_var = tk.StringVar()
+        if target_kind == "exclude":
+            ttk.Label(dialog, text="説明").grid(row=1, column=0, sticky="w", padx=8, pady=(0, 8))
+            ttk.Entry(dialog, textvariable=description_var).grid(row=1, column=1, sticky="ew", padx=8, pady=(0, 8))
 
         def add_value() -> None:
             value = selected_var.get().strip()
@@ -1184,11 +1264,22 @@ class ComparisonToolApp:
                 return
             updated = self._sorted_unique([*self._attribute_model(job_name, target_kind), value])
             self._set_attribute_model(job_name, target_kind, updated)
-            self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated)
+            if target_kind == "exclude":
+                description = description_var.get().strip()
+                current = dict(getattr(self, "job_exclude_description_models", {}).get(job_name, {}))
+                if description:
+                    current[value] = description
+                elif value not in current:
+                    current[value] = ""
+                getattr(self, "job_exclude_description_models")[job_name] = current
+                self._refresh_exclude_table(job_name)
+            else:
+                self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated)
             dialog.destroy()
 
         buttons = ttk.Frame(dialog)
-        buttons.grid(row=1, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
+        button_row = 2 if target_kind == "exclude" else 1
+        buttons.grid(row=button_row, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
         ttk.Button(buttons, text="追加", command=add_value).grid(row=0, column=0, padx=(0, 4))
         ttk.Button(buttons, text="キャンセル", command=dialog.destroy).grid(row=0, column=1)
         self._center_dialog(dialog)
@@ -1210,7 +1301,13 @@ class ComparisonToolApp:
                 return
         updated = [value for value in values if value not in selected]
         self._set_attribute_model(job_name, target_kind, updated)
-        self._refresh_attribute_table(view, updated)
+        if target_kind == "exclude":
+            self._refresh_exclude_table(job_name)
+        else:
+            if target_kind == "exclude":
+                self._refresh_exclude_table(job_name)
+            else:
+                self._refresh_attribute_table(view, updated)
 
     def _center_dialog(self, dialog: tk.Toplevel) -> None:
         dialog.update_idletasks()
@@ -1231,7 +1328,7 @@ class ComparisonToolApp:
         active_scope = self.job_active_scope_keys.get(job_name, "standard")
         if active_scope == "standard":
             return excluded
-        standard_state = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], [], []))
+        standard_state = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], {}, [], []))
         excluded.update(standard_state["single"])
         excluded.update(standard_state["repeat"])
         for scope_name, state in self.job_scope_states.get(job_name, {}).items():
@@ -1279,14 +1376,16 @@ class ComparisonToolApp:
                 standard.get("single_attributes", []),
                 standard.get("repeat_attributes", []),
                 standard.get("exclude_attributes", []),
+                standard.get("exclude_attribute_details", {}),
                 standard.get("attribute_mappings", []),
                 standard.get("target_only_attributes", []),
             )
-            self.job_scope_inherited_states[job_name]["standard"] = self._build_scope_state([], [], [], [], [])
+            self.job_scope_inherited_states[job_name]["standard"] = self._build_scope_state([], [], [], {}, [], [])
             if job_name in MULTI_FILE_JOB_NAMES:
                 parent_scope_name = self._parent_scope_name_from_raw_overrides(type_overrides.get(job_name, {}) or {})
                 for object_type, item in (type_overrides.get(job_name, {}) or {}).items():
                     standard_excludes = list(standard.get("exclude_attributes", []) or [])
+                    standard_exclude_details = dict(standard.get("exclude_attribute_details", {}) or {})
                     standard_mappings = list(standard.get("attribute_mappings", []) or [])
                     inherited_target_only = self._inherited_target_only_from_raw(
                         standard,
@@ -1298,6 +1397,7 @@ class ComparisonToolApp:
                         standard.get("single_attributes", []),
                         standard.get("repeat_attributes", []),
                         standard_excludes,
+                        standard_exclude_details,
                         standard_mappings,
                         inherited_target_only,
                     )
@@ -1306,6 +1406,7 @@ class ComparisonToolApp:
                         item.get("custom_single_attributes", []),
                         item.get("custom_repeat_attributes", []),
                         item.get("exclude_attributes", standard_excludes),
+                        item.get("exclude_attribute_details", standard_exclude_details),
                         item.get("attribute_mappings", standard_mappings),
                         item.get("target_only_attributes", inherited_target_only),
                         bool(item.get("use_as_parent", False)),
@@ -1313,12 +1414,14 @@ class ComparisonToolApp:
             else:
                 item = job_overrides.get(job_name, {}) or {}
                 standard_excludes = list(standard.get("exclude_attributes", []) or [])
+                standard_exclude_details = dict(standard.get("exclude_attribute_details", {}) or {})
                 standard_mappings = list(standard.get("attribute_mappings", []) or [])
                 standard_target_only = list(standard.get("target_only_attributes", []) or [])
                 self.job_scope_inherited_states[job_name]["job_override"] = self._build_scope_state(
                     standard.get("single_attributes", []),
                     standard.get("repeat_attributes", []),
                     standard_excludes,
+                    standard_exclude_details,
                     standard_mappings,
                     standard_target_only,
                 )
@@ -1326,6 +1429,7 @@ class ComparisonToolApp:
                     item.get("custom_single_attributes", []),
                     item.get("custom_repeat_attributes", []),
                     item.get("exclude_attributes", standard_excludes),
+                    item.get("exclude_attribute_details", standard_exclude_details),
                     item.get("attribute_mappings", standard_mappings),
                     item.get("target_only_attributes", standard_target_only),
                     bool(item.get("use_as_parent", False)),
@@ -1338,13 +1442,14 @@ class ComparisonToolApp:
         job_overrides: dict[str, dict] = {}
         for job_name in JOB_NAMES:
             states = self.job_scope_states.get(job_name, {})
-            standard_state = states.get("standard", self._build_scope_state([], [], [], [], []))
+            standard_state = states.get("standard", self._build_scope_state([], [], [], {}, [], []))
             standard_definitions[job_name] = {
                 "standard_type_name": self.standard_type_name_models.get(job_name, "").strip() or None,
                 "sql_object_name": self.standard_sql_object_name_models.get(job_name, "").strip() or None,
                 "single_attributes": list(standard_state["single"]),
                 "repeat_attributes": list(standard_state["repeat"]),
                 "exclude_attributes": list(standard_state["exclude"]),
+                "exclude_attribute_details": self._filtered_exclude_descriptions(standard_state["exclude"], standard_state.get("exclude_details", {})),
                 "attribute_mappings": list(standard_state["mappings"]),
                 "target_only_attributes": list(standard_state.get("target_only", [])),
             }
@@ -1357,6 +1462,7 @@ class ComparisonToolApp:
                         "custom_single_attributes": list(state["single"]),
                         "custom_repeat_attributes": list(state["repeat"]),
                         "exclude_attributes": list(state["exclude"]),
+                        "exclude_attribute_details": self._filtered_exclude_descriptions(state["exclude"], state.get("exclude_details", {})),
                         "attribute_mappings": list(state["mappings"]),
                         "target_only_attributes": list(state.get("target_only", [])),
                         "use_as_parent": bool(state.get("use_as_parent", False)),
@@ -1370,6 +1476,7 @@ class ComparisonToolApp:
                         "custom_single_attributes": list(state["single"]),
                         "custom_repeat_attributes": list(state["repeat"]),
                         "exclude_attributes": list(state["exclude"]),
+                        "exclude_attribute_details": self._filtered_exclude_descriptions(state["exclude"], state.get("exclude_details", {})),
                         "attribute_mappings": list(state["mappings"]),
                         "target_only_attributes": list(state.get("target_only", [])),
                         "use_as_parent": bool(state.get("use_as_parent", False)),
@@ -1382,11 +1489,20 @@ class ComparisonToolApp:
             self.config_data["global"].pop("defaults", None)
 
     @staticmethod
-    def _build_scope_state(single: list[str], repeat: list[str], exclude: list[str], mappings: list[dict], target_only: list[str], use_as_parent: bool = False) -> dict[str, list | dict]:
+    def _build_scope_state(
+        single: list[str],
+        repeat: list[str],
+        exclude: list[str],
+        exclude_details: dict[str, str],
+        mappings: list[dict],
+        target_only: list[str],
+        use_as_parent: bool = False,
+    ) -> dict[str, list | dict]:
         return {
             "single": list(single or []),
             "repeat": list(repeat or []),
             "exclude": list(exclude or []),
+            "exclude_details": {str(key): str(value or "") for key, value in dict(exclude_details or {}).items() if str(key) in list(exclude or [])},
             "mappings": [dict(item) for item in mappings or []],
             "target_only": list(target_only or []),
             "pool": [],
@@ -1395,8 +1511,8 @@ class ComparisonToolApp:
         }
 
     def _build_custom_scope_state_from_standard(self, job_name: str) -> dict[str, list | dict]:
-        standard = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], [], []))
-        return self._build_scope_state([], [], list(standard["exclude"]), list(standard["mappings"]), self._inherited_target_only_values(job_name))
+        standard = self.job_scope_states.get(job_name, {}).get("standard", self._build_scope_state([], [], [], {}, [], []))
+        return self._build_scope_state([], [], list(standard["exclude"]), dict(standard.get("exclude_details", {})), list(standard["mappings"]), self._inherited_target_only_values(job_name))
 
     @staticmethod
     def _parent_scope_name_from_raw_overrides(overrides: dict[str, dict]) -> str | None:
@@ -1482,7 +1598,7 @@ class ComparisonToolApp:
             if name == "standard":
                 continue
             state["use_as_parent"] = False
-            self.job_scope_states[job_name].setdefault(scope_name, self._build_scope_state([], [], [], [], []))["use_as_parent"] = enabled
+            self.job_scope_states[job_name].setdefault(scope_name, self._build_scope_state([], [], [], {}, [], []))["use_as_parent"] = enabled
         self._configure_scope_selector(job_name)
         self.job_scope_vars[job_name].set(self._scope_display_name(scope_name))
         self._refresh_parent_scope_control(job_name)
@@ -1521,11 +1637,12 @@ class ComparisonToolApp:
                 messagebox.showinfo("確認", "同名のタイプが既に存在します。", parent=dialog)
                 return
             self._save_scope_state(job_name)
-            standard = states.get("standard", self._build_scope_state([], [], [], [], []))
+            standard = states.get("standard", self._build_scope_state([], [], [], {}, [], []))
             self.job_scope_inherited_states.setdefault(job_name, {})[type_name] = self._build_scope_state(
                 standard["single"],
                 standard["repeat"],
                 standard["exclude"],
+                standard.get("exclude_details", {}),
                 standard["mappings"],
                 standard.get("target_only", []),
             )
@@ -1601,10 +1718,16 @@ class ComparisonToolApp:
         scope_name = scope_name or self.job_active_scope_keys.get(job_name) or self._selected_scope_key(job_name, default_scope)
         if not scope_name:
             return
+        if not hasattr(self, "job_exclude_description_models"):
+            self.job_exclude_description_models = {}
         self.job_scope_states.setdefault(job_name, {})[scope_name] = {
             "single": list(self.job_single_attribute_models.get(job_name, [])),
             "repeat": list(self.job_repeat_attribute_models.get(job_name, [])),
             "exclude": list(self.job_exclude_models.get(job_name, [])),
+            "exclude_details": self._filtered_exclude_descriptions(
+                self.job_exclude_models.get(job_name, []),
+                getattr(self, "job_exclude_description_models", {}).get(job_name, {}),
+            ),
             "mappings": [dict(item) for item in self.job_mapping_models.get(job_name, [])],
             "target_only": list(self.job_target_only_models.get(job_name, [])),
             "pool": list(self.job_attribute_pool_models.get(job_name, [])),
@@ -1613,18 +1736,21 @@ class ComparisonToolApp:
         }
 
     def _load_scope_into_views(self, job_name: str, scope_name: str) -> None:
-        state = self.job_scope_states.get(job_name, {}).get(scope_name, self._build_scope_state([], [], [], [], []))
+        state = self.job_scope_states.get(job_name, {}).get(scope_name, self._build_scope_state([], [], [], {}, [], []))
+        if not hasattr(self, "job_exclude_description_models"):
+            self.job_exclude_description_models = {}
         self.job_active_scope_keys[job_name] = scope_name
         self.job_single_attribute_models[job_name] = self._sorted_unique(list(state["single"]))
         self.job_repeat_attribute_models[job_name] = self._sorted_unique(list(state["repeat"]))
         self.job_exclude_models[job_name] = self._sorted_unique(list(state["exclude"]))
+        self.job_exclude_description_models[job_name] = self._filtered_exclude_descriptions(self.job_exclude_models[job_name], state.get("exclude_details", {}))
         self.job_target_only_models[job_name] = self._effective_target_only_values(job_name, scope_name, state)
         self.job_mapping_models[job_name] = [dict(item) for item in state["mappings"]]
         self.job_attribute_pool_models[job_name] = self._sorted_unique(list(state.get("pool", [])))
         self.job_dump_classifications[job_name] = dict(state.get("dump_classifications", {}))
         self._refresh_attribute_table(self.job_single_attribute_views[job_name], self.job_single_attribute_models[job_name])
         self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], self.job_repeat_attribute_models[job_name])
-        self._refresh_attribute_table(self.job_exclude_views[job_name], self.job_exclude_models[job_name])
+        self._refresh_exclude_table(job_name)
         self._refresh_attribute_table(self.job_target_only_views[job_name], self.job_target_only_models[job_name])
         self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
         self._refresh_mapping_view(job_name)
@@ -1640,6 +1766,25 @@ class ComparisonToolApp:
         if scope_name == "standard":
             return "標準"
         return f"{scope_name} [親]" if use_as_parent else scope_name
+
+    @staticmethod
+    def _filtered_exclude_descriptions(attributes: list[str], descriptions: dict[str, str]) -> dict[str, str]:
+        valid = set(attributes or [])
+        return {
+            str(key): str(value or "")
+            for key, value in dict(descriptions or {}).items()
+            if str(key) in valid
+        }
+
+    @staticmethod
+    def _merge_exclude_descriptions(existing: dict[str, str], additions: dict[str, str], allowed_names: list[str]) -> dict[str, str]:
+        merged = dict(existing or {})
+        for name in allowed_names or []:
+            if name in merged:
+                continue
+            if name in additions:
+                merged[name] = str(additions.get(name, "") or "")
+        return merged
 
     def _refresh_propagate_buttons(self, job_name: str, scope_name: str) -> None:
         visible = job_name in MULTI_FILE_JOB_NAMES and (scope_name == "standard" or self._is_parent_scope(job_name, scope_name))
@@ -1684,21 +1829,40 @@ class ComparisonToolApp:
     def _propagate_scope_list_values(self, job_name: str, scope_name: str, target_kind: str) -> None:
         states = self.job_scope_states.get(job_name, {})
         source_values = list((states.get(scope_name) or {}).get(target_kind, []) or [])
+        source_descriptions = dict((states.get(scope_name) or {}).get("exclude_details", {}) or {}) if target_kind == "exclude" else {}
         parent_scope = self._find_parent_scope(job_name)
         if scope_name == "standard":
             if parent_scope:
                 parent_state = states.get(parent_scope)
                 if parent_state is not None:
                     parent_state[target_kind] = self._sorted_unique([*list(parent_state.get(target_kind, [])), *source_values])
+                    if target_kind == "exclude":
+                        parent_state["exclude_details"] = self._merge_exclude_descriptions(
+                            parent_state.get("exclude_details", {}),
+                            source_descriptions,
+                            source_values,
+                        )
             for child_scope, child_state in states.items():
                 if child_scope in {"standard", parent_scope}:
                     continue
                 child_state[target_kind] = self._sorted_unique([*list(child_state.get(target_kind, [])), *source_values])
+                if target_kind == "exclude":
+                    child_state["exclude_details"] = self._merge_exclude_descriptions(
+                        child_state.get("exclude_details", {}),
+                        source_descriptions,
+                        source_values,
+                    )
             return
         for child_scope, child_state in states.items():
             if child_scope in {"standard", scope_name}:
                 continue
             child_state[target_kind] = self._sorted_unique([*list(child_state.get(target_kind, [])), *source_values])
+            if target_kind == "exclude":
+                child_state["exclude_details"] = self._merge_exclude_descriptions(
+                    child_state.get("exclude_details", {}),
+                    source_descriptions,
+                    source_values,
+                )
 
     def _propagate_scope_attribute_removal(self, job_name: str, target_kind: str, selected: list[str]) -> None:
         states = self.job_scope_states.get(job_name, {})
@@ -1716,6 +1880,11 @@ class ComparisonToolApp:
             if state is None:
                 continue
             state[target_kind] = [value for value in list(state.get(target_kind, [])) if value not in selected]
+            if target_kind == "exclude":
+                details = dict(state.get("exclude_details", {}) or {})
+                for value in selected:
+                    details.pop(value, None)
+                state["exclude_details"] = details
 
     @staticmethod
     def _mapping_propagation_identity(item: dict) -> tuple[str, str]:
@@ -2236,6 +2405,7 @@ class ComparisonToolApp:
             self.job_single_attribute_models[job_name] = []
             self.job_repeat_attribute_models[job_name] = []
             self.job_exclude_models[job_name] = []
+            self.job_exclude_description_models[job_name] = {}
             self.job_target_only_models[job_name] = []
             self.job_dump_classifications[job_name] = {}
             self.job_scope_states[job_name] = {}
@@ -2253,7 +2423,7 @@ class ComparisonToolApp:
                 self._refresh_attribute_table(self.job_attribute_pool_views[job_name], [])
                 self._refresh_attribute_table(self.job_single_attribute_views[job_name], [])
                 self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], [])
-                self._refresh_attribute_table(self.job_exclude_views[job_name], [])
+                self._refresh_exclude_table(job_name)
                 self._refresh_attribute_table(self.job_target_only_views[job_name], [])
         for widget in self.header_preview_widgets.values():
             widget.configure(state="normal")

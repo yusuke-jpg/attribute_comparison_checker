@@ -30,6 +30,7 @@ class StandardDefinition:
     single_attributes: list[str] = field(default_factory=list)
     repeat_attributes: list[str] = field(default_factory=list)
     exclude_attributes: list[str] = field(default_factory=list)
+    exclude_attribute_details: dict[str, str] = field(default_factory=dict)
     attribute_mappings: list[dict[str, Any]] = field(default_factory=list)
     target_only_attributes: list[str] = field(default_factory=list)
 
@@ -39,6 +40,7 @@ class OverrideDefinition:
     custom_single_attributes: list[str] = field(default_factory=list)
     custom_repeat_attributes: list[str] = field(default_factory=list)
     exclude_attributes: list[str] = field(default_factory=list)
+    exclude_attribute_details: dict[str, str] = field(default_factory=dict)
     attribute_mappings: list[dict[str, Any]] = field(default_factory=list)
     target_only_attributes: list[str] = field(default_factory=list)
     use_as_parent: bool = False

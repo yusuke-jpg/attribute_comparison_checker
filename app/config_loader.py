@@ -149,7 +149,7 @@ def _build_job(data: dict) -> JobConfig:
         target_dir=data.get("target_dir"),
         single_attributes=list(data.get("single_attributes", []) or []),
         repeat_attributes=list(data.get("repeat_attributes", []) or []),
-        exclude_attributes=list(data.get("exclude_attributes", []) or []),
+        exclude_attributes=_exclude_attribute_names(data),
         multi_value_attributes=_flatten_multi_value_attributes(data.get("multi_value_attributes", [])),
         attribute_mappings=list(data.get("attribute_mappings", []) or []),
         options=options,
@@ -199,7 +199,8 @@ def _load_standard_definitions(global_data: dict) -> dict[str, StandardDefinitio
             sql_object_name=(item or {}).get("sql_object_name"),
             single_attributes=list((item or {}).get("single_attributes", []) or []),
             repeat_attributes=list((item or {}).get("repeat_attributes", []) or []),
-            exclude_attributes=list((item or {}).get("exclude_attributes", []) or []),
+            exclude_attributes=_exclude_attribute_names(item or {}),
+            exclude_attribute_details=_exclude_attribute_details(item or {}),
             attribute_mappings=list((item or {}).get("attribute_mappings", []) or []),
             target_only_attributes=list((item or {}).get("target_only_attributes", []) or []),
         )
@@ -216,7 +217,8 @@ def _legacy_standard_definitions(global_data: dict) -> dict[str, dict]:
         definitions[job_type] = {
             "single_attributes": [item for item in list(attributes or []) if item not in _flatten_multi_value_attributes(default_item.get("multi_value_attributes", []))],
             "repeat_attributes": _flatten_multi_value_attributes(default_item.get("multi_value_attributes", [])),
-            "exclude_attributes": list(default_item.get("exclude_attributes", []) or []),
+            "exclude_attributes": _exclude_attribute_names(default_item),
+            "exclude_attribute_details": _exclude_attribute_details(default_item),
             "attribute_mappings": list(default_item.get("attribute_mappings", []) or []),
         }
     return definitions
@@ -240,11 +242,40 @@ def _build_override_definition(data: dict) -> OverrideDefinition:
     return OverrideDefinition(
         custom_single_attributes=list(data.get("custom_single_attributes", []) or []),
         custom_repeat_attributes=list(data.get("custom_repeat_attributes", []) or []),
-        exclude_attributes=list(data.get("exclude_attributes", []) or []),
+        exclude_attributes=_exclude_attribute_names(data),
+        exclude_attribute_details=_exclude_attribute_details(data),
         attribute_mappings=list(data.get("attribute_mappings", []) or []),
         target_only_attributes=list(data.get("target_only_attributes", []) or []),
         use_as_parent=bool(data.get("use_as_parent", False)),
     )
+
+
+def _exclude_attribute_names(data: dict) -> list[str]:
+    raw_values = list(data.get("exclude_attributes", []) or [])
+    names: list[str] = []
+    for item in raw_values:
+        if isinstance(item, dict):
+            name = str(item.get("name", "") or "").strip()
+            if name:
+                names.append(name)
+            continue
+        text = str(item or "").strip()
+        if text:
+            names.append(text)
+    return names
+
+
+def _exclude_attribute_details(data: dict) -> dict[str, str]:
+    details = {str(key): str(value or "") for key, value in dict(data.get("exclude_attribute_details", {}) or {}).items() if str(key).strip()}
+    raw_values = list(data.get("exclude_attributes", []) or [])
+    for item in raw_values:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "") or "").strip()
+        if not name:
+            continue
+        details[name] = str(item.get("description", "") or "")
+    return details
 
 
 def _merge_job_lists(base_jobs: list[dict], override_jobs: list[dict]) -> list[dict]:

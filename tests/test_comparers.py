@@ -58,6 +58,41 @@ class ComparerTests(unittest.TestCase):
             path.write_text("col1,col2,col3\n1,2,3\n", encoding="utf-8")
             self.assertEqual(["col1", "col2", "col3"], ComparisonToolApp._read_csv_headers(path))
 
+    def test_gui_validate_run_inputs_reports_missing_single_file(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.config_data = {
+            "comparison_jobs": [
+                {"name": "content", "type": "content", "enabled": True, "source": "C:/missing/source.csv", "target": "C:/missing/target.csv"}
+            ]
+        }
+        errors = app._validate_run_inputs()
+        self.assertEqual(2, len(errors))
+        self.assertIn("コンテンツ", errors[0])
+
+    def test_gui_validate_run_inputs_reports_missing_multi_file_pair(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source_dir = Path(tmp) / "source"
+            target_dir = Path(tmp) / "target"
+            source_dir.mkdir()
+            target_dir.mkdir()
+            (source_dir / "SQL01_source_dm_document.csv").write_text("r_object_id\n0900\n", encoding="utf-8")
+            app = ComparisonToolApp.__new__(ComparisonToolApp)
+            app.config_data = {
+                "comparison_jobs": [
+                    {
+                        "name": "document",
+                        "type": "document",
+                        "enabled": True,
+                        "source_dir": str(source_dir),
+                        "target_dir": str(target_dir),
+                        "csv_file_condition": "*.csv",
+                    }
+                ]
+            }
+            errors = app._validate_run_inputs()
+            self.assertEqual(1, len(errors))
+            self.assertIn("対象の移行先CSVファイルが存在しません", errors[0])
+
     def test_register_csv_uses_posix_path_for_duckdb(self) -> None:
         class FakeConnection:
             def __init__(self) -> None:
@@ -631,12 +666,12 @@ class ComparerTests(unittest.TestCase):
         app.job_scope_inherited_states = {job_name: {} for job_name in ["document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
         app.job_scope_states = {job_name: {} for job_name in ["document", "cabinet", "folder", "d2snapshot", "snapshot", "vd_structure", "snapshot_structure"]}
         app.job_scope_states["document"] = {
-            "standard": {"single": ["object_name"], "repeat": ["authors"], "exclude": ["i_contents_id"], "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}], "target_only": ["att_target_only"], "pool": [], "dump_classifications": {}, "use_as_parent": False},
-            "dm_document": {"single": ["att_legacy_object_id"], "repeat": ["object_name"], "exclude": ["acl_name"], "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target": "att_legacy_object_id"}], "target_only": ["att_target_custom"], "pool": [], "dump_classifications": {}, "use_as_parent": True},
+            "standard": {"single": ["object_name"], "repeat": ["authors"], "exclude": ["i_contents_id"], "exclude_details": {"i_contents_id": "標準除外"}, "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}], "target_only": ["att_target_only"], "pool": [], "dump_classifications": {}, "use_as_parent": False},
+            "dm_document": {"single": ["att_legacy_object_id"], "repeat": ["object_name"], "exclude": ["acl_name"], "exclude_details": {"acl_name": "親除外"}, "mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target": "att_legacy_object_id"}], "target_only": ["att_target_custom"], "pool": [], "dump_classifications": {}, "use_as_parent": True},
         }
         app.job_scope_states["snapshot"] = {
-            "standard": {"single": ["object_name"], "repeat": [], "exclude": ["r_object_id"], "mappings": [], "target_only": [], "pool": [], "dump_classifications": {}, "use_as_parent": False},
-            "job_override": {"single": [], "repeat": ["authors"], "exclude": [], "mappings": [], "target_only": ["att_snapshot_target_only"], "pool": [], "dump_classifications": {}, "use_as_parent": False},
+            "standard": {"single": ["object_name"], "repeat": [], "exclude": ["r_object_id"], "exclude_details": {"r_object_id": "ID差分除外"}, "mappings": [], "target_only": [], "pool": [], "dump_classifications": {}, "use_as_parent": False},
+            "job_override": {"single": [], "repeat": ["authors"], "exclude": [], "exclude_details": {}, "mappings": [], "target_only": ["att_snapshot_target_only"], "pool": [], "dump_classifications": {}, "use_as_parent": False},
         }
         app._save_scope_models()
         self.assertEqual("dm_document", app.config_data["global"]["standard_definitions"]["document"]["standard_type_name"])
@@ -644,10 +679,12 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual(["object_name"], app.config_data["global"]["standard_definitions"]["document"]["single_attributes"])
         self.assertEqual(["authors"], app.config_data["global"]["standard_definitions"]["document"]["repeat_attributes"])
         self.assertEqual(["att_target_only"], app.config_data["global"]["standard_definitions"]["document"]["target_only_attributes"])
+        self.assertEqual("標準除外", app.config_data["global"]["standard_definitions"]["document"]["exclude_attribute_details"]["i_contents_id"])
         self.assertEqual("att_legacy_object_id", app.config_data["type_overrides"]["document"]["dm_document"]["attribute_mappings"][0]["target"])
         self.assertEqual("att_legacy_object_id", app.config_data["global"]["standard_definitions"]["document"]["attribute_mappings"][0]["target_candidates"][0])
         self.assertEqual(["att_legacy_object_id"], app.config_data["type_overrides"]["document"]["dm_document"]["custom_single_attributes"])
         self.assertEqual(["object_name"], app.config_data["type_overrides"]["document"]["dm_document"]["custom_repeat_attributes"])
+        self.assertEqual("親除外", app.config_data["type_overrides"]["document"]["dm_document"]["exclude_attribute_details"]["acl_name"])
         self.assertEqual(["att_target_custom"], app.config_data["type_overrides"]["document"]["dm_document"]["target_only_attributes"])
         self.assertTrue(app.config_data["type_overrides"]["document"]["dm_document"]["use_as_parent"])
         self.assertEqual(["authors"], app.config_data["job_overrides"]["snapshot"]["custom_repeat_attributes"])
@@ -661,6 +698,7 @@ class ComparerTests(unittest.TestCase):
                         "single_attributes": ["object_name"],
                         "repeat_attributes": ["authors"],
                         "exclude_attributes": ["i_contents_id"],
+                        "exclude_attribute_details": {"i_contents_id": "標準除外"},
                         "attribute_mappings": [{"name": "legacy_object_id", "source": "r_object_id", "target_candidates": ["att_legacy_object_id"]}],
                         "target_only_attributes": ["att_target_only"],
                     }
@@ -681,6 +719,7 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual(["att_custom"], custom_state["single"])
         self.assertEqual(["object_name"], custom_state["repeat"])
         self.assertEqual(["i_contents_id"], custom_state["exclude"])
+        self.assertEqual("標準除外", custom_state["exclude_details"]["i_contents_id"])
         self.assertEqual(["att_target_only"], custom_state["target_only"])
         self.assertEqual("att_legacy_object_id", custom_state["mappings"][0]["target_candidates"][0])
         self.assertTrue(custom_state["use_as_parent"])
