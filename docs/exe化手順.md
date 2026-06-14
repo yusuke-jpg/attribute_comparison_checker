@@ -10,6 +10,8 @@
 - one-folder 形式
 
 ## 2. 前提
+本章の前提は、配布先ではなく exe を作成するビルド環境に対する要件とする。
+
 - Windows 環境であること
 - Python が利用可能であること
 - 依存パッケージがインストール済みであること
@@ -81,6 +83,7 @@ dist\AttributeComparisonTool\
 - `input\` 配下の CSV は配布物には含めない
 - `output\` は実行時に使用する
 - 配布用の `config\compare_config.yaml` / `README.md` は `build_exe.ps1` が dist 直下へコピーする
+- 配布先では `PyInstaller` のインストールは不要
 
 ## 8. 現時点の注意事項
 - 本リポジトリには PyInstaller を依存として固定していない
