@@ -49,6 +49,7 @@ class ComparisonToolApp:
         self.job_exclude_models: dict[str, list[str]] = {}
         self.job_target_only_views: dict[str, ttk.Treeview] = {}
         self.job_target_only_models: dict[str, list[str]] = {}
+        self.job_propagate_buttons: dict[tuple[str, str], ttk.Button] = {}
         self.job_dump_classifications: dict[str, dict[str, str]] = {}
         self.job_scope_vars: dict[str, tk.StringVar] = {}
         self.job_scope_value_maps: dict[str, dict[str, str]] = {}
@@ -74,10 +75,12 @@ class ComparisonToolApp:
         self.log_widget: tk.Text | None = None
         self.run_button: ttk.Button | None = None
         self.export_sql_button: ttk.Button | None = None
+        self.settings_notebook: ttk.Notebook | None = None
         self._build_ui()
         self.load_config(self.config_path)
 
     def _build_ui(self) -> None:
+        self._configure_styles()
         self.root.columnconfigure(0, weight=1)
         self.root.rowconfigure(0, weight=1)
         notebook = ttk.Notebook(self.root)
@@ -227,10 +230,27 @@ class ComparisonToolApp:
 
         notebook = ttk.Notebook(frame)
         notebook.grid(row=1, column=0, sticky="nsew")
+        self.settings_notebook = notebook
         for job_name in JOB_NAMES:
             job_frame = ttk.Frame(notebook, padding=8)
             notebook.add(job_frame, text=self._job_display_name(job_name))
             self._build_job_settings(job_frame, job_name)
+
+    def _configure_styles(self) -> None:
+        style = ttk.Style()
+        style.configure(
+            "HeaderColor.Treeview.Heading",
+            background="#cfe2ff",
+            foreground="#1f2d3d",
+            relief="solid",
+            borderwidth=1,
+            padding=(6, 4),
+        )
+        style.map(
+            "HeaderColor.Treeview.Heading",
+            background=[("active", "#cfe2ff"), ("pressed", "#b7d3fb")],
+            foreground=[("active", "#1f2d3d"), ("pressed", "#1f2d3d")],
+        )
 
     def _build_standard_attributes_tab(self, frame: ttk.Frame) -> None:
         frame.columnconfigure(0, weight=1)
@@ -249,10 +269,11 @@ class ComparisonToolApp:
         ttk.Button(controls, text="追加", command=self._add_standard_attribute).grid(row=0, column=6, padx=(8, 4))
         ttk.Button(controls, text="削除", command=self._remove_standard_attribute).grid(row=0, column=7)
 
-        tree = ttk.Treeview(frame, columns=("attribute_name",), show="headings", height=18, selectmode="extended")
+        tree = ttk.Treeview(frame, columns=("attribute_name",), show="headings", height=18, selectmode="extended", style="HeaderColor.Treeview")
         tree.heading("attribute_name", text="属性名")
         tree.column("attribute_name", width=420, anchor="w")
         tree.grid(row=1, column=0, sticky="nsew")
+        self._attach_tree_scrollbars(frame, tree, 1, 0)
         self._bind_select_all(tree)
         self.standard_attribute_view = tree
 
@@ -295,7 +316,7 @@ class ComparisonToolApp:
         ttk.Button(mapping_tools, text="編集", command=lambda job=job_name: self._edit_selected_mapping(job)).grid(row=0, column=2, padx=4)
         ttk.Button(mapping_tools, text="削除", command=lambda job=job_name: self._remove_selected_mapping(job)).grid(row=0, column=3, padx=4)
 
-        tree = ttk.Treeview(frame, columns=("name", "source", "target", "target_candidates"), show="headings", height=8)
+        tree = ttk.Treeview(frame, columns=("name", "source", "target", "target_candidates"), show="headings", height=8, style="HeaderColor.Treeview")
         tree.heading("name", text="name")
         tree.heading("source", text="source")
         tree.heading("target", text="target")
@@ -305,18 +326,16 @@ class ComparisonToolApp:
         tree.column("target", width=260, anchor="w")
         tree.column("target_candidates", width=320, anchor="w")
         tree.grid(row=7, column=0, columnspan=2, sticky="nsew")
+        self._attach_tree_scrollbars(frame, tree, 7, 0, columnspan=2)
         self.job_mapping_views[job_name] = tree
         self.job_mapping_models[job_name] = []
 
     def _build_dump_job_settings(self, frame: ttk.Frame, job_name: str) -> None:
-        frame.columnconfigure(0, weight=2)
-        frame.columnconfigure(1, weight=0)
-        frame.columnconfigure(2, weight=2)
+        frame.columnconfigure(0, weight=1)
         frame.rowconfigure(1, weight=1)
-        frame.rowconfigure(3, weight=1)
 
         top_controls = ttk.Frame(frame)
-        top_controls.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        top_controls.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         if job_name in MULTI_FILE_JOB_NAMES:
             ttk.Label(top_controls, text="設定対象").grid(row=0, column=0, sticky="w", padx=(0, 8))
             scope_var = tk.StringVar(value="標準")
@@ -337,33 +356,92 @@ class ComparisonToolApp:
             dump_button_column = 5
         ttk.Button(top_controls, text="Documentum Dumpから属性読込", command=lambda job=job_name: self._open_dump_dialog(job)).grid(row=0, column=dump_button_column, sticky="w")
 
-        pool_frame = ttk.LabelFrame(frame, text="属性一覧", padding=8)
-        pool_frame.grid(row=1, column=0, sticky="nsew", padx=(0, 8))
+        body_host = frame
+        body = frame
+        row_offset = 1
+        if job_name in MULTI_FILE_JOB_NAMES:
+            body_host = ttk.Frame(frame)
+            body_host.grid(row=1, column=0, sticky="nsew")
+            body_host.columnconfigure(0, weight=1)
+            body_host.rowconfigure(0, weight=1)
+            canvas = tk.Canvas(body_host, highlightthickness=0)
+            yscroll = ttk.Scrollbar(body_host, orient="vertical", command=canvas.yview)
+            xscroll = ttk.Scrollbar(body_host, orient="horizontal", command=canvas.xview)
+            canvas.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
+            canvas.grid(row=0, column=0, sticky="nsew")
+            yscroll.grid(row=0, column=1, sticky="ns")
+            xscroll.grid(row=1, column=0, sticky="ew")
+            body = ttk.Frame(canvas)
+            canvas_window = canvas.create_window((0, 0), window=body, anchor="nw")
+            body.columnconfigure(0, weight=1)
+            body.columnconfigure(1, weight=0)
+            body.columnconfigure(2, weight=1)
+            body.rowconfigure(0, weight=1)
+            body.rowconfigure(2, weight=1)
+
+            def on_body_configure(_event=None) -> None:
+                canvas.configure(scrollregion=canvas.bbox("all"))
+
+            def on_canvas_configure(event) -> None:
+                canvas.itemconfigure(canvas_window, width=max(event.width, body.winfo_reqwidth()))
+
+            body.bind("<Configure>", on_body_configure)
+            canvas.bind("<Configure>", on_canvas_configure)
+            self._bind_canvas_mousewheel(canvas)
+            row_offset = 0
+        else:
+            frame.columnconfigure(0, weight=1)
+            frame.columnconfigure(1, weight=0)
+            frame.columnconfigure(2, weight=1)
+            frame.rowconfigure(1, weight=1)
+            frame.rowconfigure(3, weight=1)
+
+        top_section = ttk.Frame(body)
+        top_section.grid(row=row_offset + 0, column=0, columnspan=3, sticky="ew")
+        top_section.columnconfigure(0, weight=1, minsize=150)
+        top_section.columnconfigure(1, weight=0, minsize=64)
+        top_section.columnconfigure(2, weight=1, minsize=210)
+        top_section.columnconfigure(3, weight=2, minsize=320)
+        top_section.rowconfigure(0, weight=1)
+
+        pool_frame = ttk.LabelFrame(top_section, text="属性一覧", padding=8)
+        pool_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        pool_frame.configure(width=150)
         pool_frame.columnconfigure(0, weight=1)
         pool_frame.rowconfigure(1, weight=1)
         pool_tools = ttk.Frame(pool_frame)
         pool_tools.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         ttk.Button(pool_tools, text="追加", command=lambda job=job_name: self._open_attribute_picker(job, "pool")).grid(row=0, column=0, padx=(0, 4))
         ttk.Button(pool_tools, text="削除", command=lambda job=job_name: self._remove_selected_attribute(job, "pool")).grid(row=0, column=1)
-        pool_tree = ttk.Treeview(pool_frame, columns=("attribute_name",), show="headings", height=12, selectmode="extended")
+        pool_tree = ttk.Treeview(pool_frame, columns=("attribute_name",), show="headings", height=14, selectmode="extended", style="HeaderColor.Treeview")
         pool_tree.heading("attribute_name", text="属性名")
-        pool_tree.column("attribute_name", width=260, anchor="w")
+        pool_tree.column("attribute_name", width=120, anchor="w", stretch=True)
         pool_tree.grid(row=1, column=0, sticky="nsew")
+        self._attach_tree_scrollbars(pool_frame, pool_tree, 1, 0)
         self._bind_select_all(pool_tree)
         self.job_attribute_pool_views[job_name] = pool_tree
         self.job_attribute_pool_models[job_name] = []
         self.job_dump_classifications[job_name] = {}
 
-        move_frame = ttk.Frame(frame)
-        move_frame.grid(row=1, column=1, sticky="ns")
-        ttk.Button(move_frame, text=">> 単一", command=lambda job=job_name: self._move_attributes(job, "pool", "single")).grid(row=0, column=0, pady=(24, 4))
-        ttk.Button(move_frame, text="<< 単一", command=lambda job=job_name: self._move_attributes(job, "single", "pool")).grid(row=1, column=0, pady=4)
-        ttk.Button(move_frame, text=">> 繰返", command=lambda job=job_name: self._move_attributes(job, "pool", "repeat")).grid(row=2, column=0, pady=(24, 4))
-        ttk.Button(move_frame, text="<< 繰返", command=lambda job=job_name: self._move_attributes(job, "repeat", "pool")).grid(row=3, column=0, pady=4)
-        ttk.Button(move_frame, text="自動反映", command=lambda job=job_name: self._auto_assign_dump_attributes(job)).grid(row=4, column=0, pady=(24, 4))
+        move_frame = ttk.Frame(top_section)
+        move_frame.grid(row=0, column=1, sticky="ns")
+        move_frame.configure(width=64)
+        move_frame.columnconfigure(0, weight=1, minsize=64)
+        move_frame.rowconfigure(0, weight=1)
+        button_stack = ttk.Frame(move_frame)
+        button_stack.grid(row=0, column=0)
+        button_stack.rowconfigure(3, weight=1)
+        ttk.Button(button_stack, text=">単一", command=lambda job=job_name: self._move_attributes(job, "pool", "single")).grid(row=0, column=0, pady=(16, 4))
+        ttk.Button(button_stack, text="<単一", command=lambda job=job_name: self._move_attributes(job, "single", "pool")).grid(row=1, column=0, pady=4)
+        ttk.Button(button_stack, text="<<ALL", command=lambda job=job_name: self._move_all_attributes(job, "single", "pool")).grid(row=2, column=0, pady=(4, 8))
+        ttk.Button(button_stack, text="自動反映", command=lambda job=job_name: self._auto_assign_dump_attributes(job)).grid(row=3, column=0, pady=8)
+        ttk.Button(button_stack, text=">繰返", command=lambda job=job_name: self._move_attributes(job, "pool", "repeat")).grid(row=4, column=0, pady=(8, 4))
+        ttk.Button(button_stack, text="<繰返", command=lambda job=job_name: self._move_attributes(job, "repeat", "pool")).grid(row=5, column=0, pady=4)
+        ttk.Button(button_stack, text="<<ALL", command=lambda job=job_name: self._move_all_attributes(job, "repeat", "pool")).grid(row=6, column=0, pady=(4, 16))
 
-        right_frame = ttk.Frame(frame)
-        right_frame.grid(row=1, column=2, sticky="nsew")
+        right_frame = ttk.Frame(top_section)
+        right_frame.grid(row=0, column=2, sticky="nsew", padx=(0, 8))
+        right_frame.configure(width=210)
         right_frame.columnconfigure(0, weight=1)
         right_frame.rowconfigure(0, weight=1)
         right_frame.rowconfigure(1, weight=1)
@@ -372,10 +450,11 @@ class ComparisonToolApp:
         single_frame.grid(row=0, column=0, sticky="nsew", pady=(0, 8))
         single_frame.columnconfigure(0, weight=1)
         single_frame.rowconfigure(0, weight=1)
-        single_tree = ttk.Treeview(single_frame, columns=("attribute_name",), show="headings", height=8, selectmode="extended")
+        single_tree = ttk.Treeview(single_frame, columns=("attribute_name",), show="headings", height=7, selectmode="extended", style="HeaderColor.Treeview")
         single_tree.heading("attribute_name", text="属性名")
-        single_tree.column("attribute_name", width=260, anchor="w")
+        single_tree.column("attribute_name", width=150, anchor="w", stretch=True)
         single_tree.grid(row=0, column=0, sticky="nsew")
+        self._attach_tree_scrollbars(single_frame, single_tree, 0, 0)
         self._bind_select_all(single_tree)
         self.job_single_attribute_views[job_name] = single_tree
         self.job_single_attribute_models[job_name] = []
@@ -384,38 +463,62 @@ class ComparisonToolApp:
         repeat_frame.grid(row=1, column=0, sticky="nsew")
         repeat_frame.columnconfigure(0, weight=1)
         repeat_frame.rowconfigure(0, weight=1)
-        repeat_tree = ttk.Treeview(repeat_frame, columns=("attribute_name",), show="headings", height=8, selectmode="extended")
+        repeat_tree = ttk.Treeview(repeat_frame, columns=("attribute_name",), show="headings", height=7, selectmode="extended", style="HeaderColor.Treeview")
         repeat_tree.heading("attribute_name", text="属性名")
-        repeat_tree.column("attribute_name", width=260, anchor="w")
+        repeat_tree.column("attribute_name", width=150, anchor="w", stretch=True)
         repeat_tree.grid(row=0, column=0, sticky="nsew")
+        self._attach_tree_scrollbars(repeat_frame, repeat_tree, 0, 0)
         self._bind_select_all(repeat_tree)
         self.job_repeat_attribute_views[job_name] = repeat_tree
         self.job_repeat_attribute_models[job_name] = []
 
-        bottom = ttk.Frame(frame)
-        bottom.grid(row=3, column=0, columnspan=3, sticky="nsew", pady=(8, 0))
-        bottom.columnconfigure(0, weight=1)
-        bottom.columnconfigure(1, weight=1)
-        bottom.columnconfigure(2, weight=1)
-        bottom.rowconfigure(0, weight=1)
+        target_only_host = ttk.Frame(top_section)
+        target_only_host.grid(row=0, column=3, sticky="nsew")
+        target_only_host.columnconfigure(0, weight=1)
+        target_only_host.rowconfigure(0, weight=1)
+        target_only_host.rowconfigure(1, weight=1)
+        target_only_host.rowconfigure(2, weight=2)
 
-        exclude_frame = ttk.LabelFrame(bottom, text="比較対象外一覧", padding=8)
-        exclude_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        target_only_frame = ttk.LabelFrame(target_only_host, text="移行先での追加属性一覧", padding=8)
+        target_only_frame.grid(row=0, column=0, sticky="nsew")
+        target_only_frame.columnconfigure(0, weight=1)
+        target_only_frame.rowconfigure(1, weight=1)
+        target_only_tools = ttk.Frame(target_only_frame)
+        target_only_tools.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        ttk.Button(target_only_tools, text="追加", command=lambda job=job_name: self._open_attribute_picker(job, "target_only")).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(target_only_tools, text="削除", command=lambda job=job_name: self._remove_selected_attribute(job, "target_only")).grid(row=0, column=1)
+        propagate_target_only = ttk.Button(target_only_tools, text="下位タイプに属性継承", command=lambda job=job_name: self._propagate_scope_attributes(job, "target_only"))
+        propagate_target_only.grid(row=0, column=2, padx=(8, 0))
+        self.job_propagate_buttons[(job_name, "target_only")] = propagate_target_only
+        target_only_tree = ttk.Treeview(target_only_frame, columns=("attribute_name",), show="headings", height=5, style="HeaderColor.Treeview")
+        target_only_tree.heading("attribute_name", text="属性名")
+        target_only_tree.column("attribute_name", width=200, anchor="w")
+        target_only_tree.grid(row=1, column=0, sticky="nsew")
+        self._attach_tree_scrollbars(target_only_frame, target_only_tree, 1, 0)
+        self.job_target_only_views[job_name] = target_only_tree
+        self.job_target_only_models[job_name] = []
+
+        exclude_frame = ttk.LabelFrame(target_only_host, text="比較対象外一覧", padding=8)
+        exclude_frame.grid(row=1, column=0, sticky="nsew", pady=(8, 0))
         exclude_frame.columnconfigure(0, weight=1)
         exclude_frame.rowconfigure(1, weight=1)
         exclude_tools = ttk.Frame(exclude_frame)
         exclude_tools.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         ttk.Button(exclude_tools, text="追加", command=lambda job=job_name: self._open_attribute_picker(job, "exclude")).grid(row=0, column=0, padx=(0, 4))
         ttk.Button(exclude_tools, text="削除", command=lambda job=job_name: self._remove_selected_attribute(job, "exclude")).grid(row=0, column=1)
-        exclude_tree = ttk.Treeview(exclude_frame, columns=("attribute_name",), show="headings", height=8)
+        propagate_exclude = ttk.Button(exclude_tools, text="下位タイプに属性継承", command=lambda job=job_name: self._propagate_scope_attributes(job, "exclude"))
+        propagate_exclude.grid(row=0, column=2, padx=(8, 0))
+        self.job_propagate_buttons[(job_name, "exclude")] = propagate_exclude
+        exclude_tree = ttk.Treeview(exclude_frame, columns=("attribute_name",), show="headings", height=5, style="HeaderColor.Treeview")
         exclude_tree.heading("attribute_name", text="属性名")
-        exclude_tree.column("attribute_name", width=260, anchor="w")
+        exclude_tree.column("attribute_name", width=200, anchor="w")
         exclude_tree.grid(row=1, column=0, sticky="nsew")
+        self._attach_tree_scrollbars(exclude_frame, exclude_tree, 1, 0)
         self.job_exclude_views[job_name] = exclude_tree
         self.job_exclude_models[job_name] = []
 
-        mapping_frame = ttk.LabelFrame(bottom, text="マッピング一覧", padding=8)
-        mapping_frame.grid(row=0, column=1, sticky="nsew", padx=(0, 8))
+        mapping_frame = ttk.LabelFrame(target_only_host, text="マッピング一覧", padding=8)
+        mapping_frame.grid(row=2, column=0, sticky="nsew", pady=(8, 0))
         mapping_frame.columnconfigure(0, weight=1)
         mapping_frame.rowconfigure(1, weight=1)
         mapping_tools = ttk.Frame(mapping_frame)
@@ -423,33 +526,22 @@ class ComparisonToolApp:
         ttk.Button(mapping_tools, text="追加", command=lambda job=job_name: self._open_mapping_dialog(job)).grid(row=0, column=0, padx=(0, 4))
         ttk.Button(mapping_tools, text="編集", command=lambda job=job_name: self._edit_selected_mapping(job)).grid(row=0, column=1, padx=(0, 4))
         ttk.Button(mapping_tools, text="削除", command=lambda job=job_name: self._remove_selected_mapping(job)).grid(row=0, column=2)
-        mapping_tree = ttk.Treeview(mapping_frame, columns=("name", "source", "target", "target_candidates"), show="headings", height=8)
+        propagate_mapping = ttk.Button(mapping_tools, text="下位タイプに属性継承", command=lambda job=job_name: self._propagate_scope_attributes(job, "mappings"))
+        propagate_mapping.grid(row=0, column=3, padx=(8, 0))
+        self.job_propagate_buttons[(job_name, "mappings")] = propagate_mapping
+        mapping_tree = ttk.Treeview(mapping_frame, columns=("name", "source", "target", "target_candidates"), show="headings", height=10, style="HeaderColor.Treeview")
         mapping_tree.heading("name", text="name")
         mapping_tree.heading("source", text="source")
         mapping_tree.heading("target", text="target")
         mapping_tree.heading("target_candidates", text="target_candidates")
-        mapping_tree.column("name", width=140, anchor="w")
-        mapping_tree.column("source", width=180, anchor="w")
-        mapping_tree.column("target", width=180, anchor="w")
-        mapping_tree.column("target_candidates", width=220, anchor="w")
+        mapping_tree.column("name", width=100, anchor="w")
+        mapping_tree.column("source", width=140, anchor="w")
+        mapping_tree.column("target", width=140, anchor="w")
+        mapping_tree.column("target_candidates", width=180, anchor="w")
         mapping_tree.grid(row=1, column=0, sticky="nsew")
+        self._attach_tree_scrollbars(mapping_frame, mapping_tree, 1, 0)
         self.job_mapping_views[job_name] = mapping_tree
         self.job_mapping_models[job_name] = []
-
-        target_only_frame = ttk.LabelFrame(bottom, text="移行先での追加属性一覧", padding=8)
-        target_only_frame.grid(row=0, column=2, sticky="nsew")
-        target_only_frame.columnconfigure(0, weight=1)
-        target_only_frame.rowconfigure(1, weight=1)
-        target_only_tools = ttk.Frame(target_only_frame)
-        target_only_tools.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        ttk.Button(target_only_tools, text="追加", command=lambda job=job_name: self._open_attribute_picker(job, "target_only")).grid(row=0, column=0, padx=(0, 4))
-        ttk.Button(target_only_tools, text="削除", command=lambda job=job_name: self._remove_selected_attribute(job, "target_only")).grid(row=0, column=1)
-        target_only_tree = ttk.Treeview(target_only_frame, columns=("attribute_name",), show="headings", height=8)
-        target_only_tree.heading("attribute_name", text="属性名")
-        target_only_tree.column("attribute_name", width=260, anchor="w")
-        target_only_tree.grid(row=1, column=0, sticky="nsew")
-        self.job_target_only_views[job_name] = target_only_tree
-        self.job_target_only_models[job_name] = []
 
     def _build_log_tab(self, frame: ttk.Frame) -> None:
         frame.columnconfigure(0, weight=1)
@@ -785,6 +877,15 @@ class ComparisonToolApp:
         if index is None:
             messagebox.showinfo("確認", "削除する行を選択してください。")
             return
+        if job_name in MULTI_FILE_JOB_NAMES:
+            scope_name = self.job_active_scope_keys.get(job_name, self._selected_scope_key(job_name))
+            if scope_name == "standard" or self._is_parent_scope(job_name, scope_name):
+                if not messagebox.askyesno("確認", "選択した属性を下位タイプからも削除しますか？"):
+                    return
+                self._save_scope_state(job_name, scope_name=scope_name)
+                self._propagate_scope_mapping_removal(job_name, dict(self.job_mapping_models[job_name][index]))
+                self._save_and_reload_after_scope_propagation(job_name, "属性を削除しました。")
+                return
         del self.job_mapping_models[job_name][index]
         self._refresh_mapping_view(job_name)
 
@@ -814,6 +915,32 @@ class ComparisonToolApp:
         tree.delete(*tree.get_children())
         for index, value in enumerate(values):
             tree.insert("", "end", iid=str(index), values=(value,))
+
+    @staticmethod
+    def _attach_tree_scrollbars(parent: tk.Misc, tree: ttk.Treeview, row: int, column: int, columnspan: int = 1) -> None:
+        yscroll = ttk.Scrollbar(parent, orient="vertical", command=tree.yview)
+        xscroll = ttk.Scrollbar(parent, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
+        yscroll.grid(row=row, column=column + columnspan, sticky="ns")
+        xscroll.grid(row=row + 1, column=column, columnspan=columnspan, sticky="ew")
+
+    @staticmethod
+    def _bind_canvas_mousewheel(canvas: tk.Canvas) -> None:
+        def on_mousewheel(event) -> str:
+            delta = -1 * int(event.delta / 120) if event.delta else 0
+            if delta:
+                canvas.yview_scroll(delta, "units")
+            return "break"
+
+        def on_shift_mousewheel(event) -> str:
+            delta = -1 * int(event.delta / 120) if event.delta else 0
+            if delta:
+                canvas.xview_scroll(delta, "units")
+            return "break"
+
+        canvas.bind("<Enter>", lambda _event: canvas.focus_set())
+        canvas.bind("<MouseWheel>", on_mousewheel)
+        canvas.bind("<Shift-MouseWheel>", on_shift_mousewheel)
 
     @staticmethod
     def _bind_select_all(tree: ttk.Treeview) -> None:
@@ -847,6 +974,17 @@ class ComparisonToolApp:
         self._set_attribute_model(job_name, source_kind, remaining)
         self._set_attribute_model(job_name, target_kind, updated_target)
         self._refresh_attribute_table(self._attribute_view(job_name, source_kind), remaining)
+        self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated_target)
+
+    def _move_all_attributes(self, job_name: str, source_kind: str, target_kind: str) -> None:
+        source_values = list(self._attribute_model(job_name, source_kind))
+        if not source_values:
+            return
+        target_values = self._attribute_model(job_name, target_kind)
+        updated_target = self._sorted_unique([*target_values, *source_values])
+        self._set_attribute_model(job_name, source_kind, [])
+        self._set_attribute_model(job_name, target_kind, updated_target)
+        self._refresh_attribute_table(self._attribute_view(job_name, source_kind), [])
         self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated_target)
 
     def _attribute_model(self, job_name: str, kind: str) -> list[str]:
@@ -991,13 +1129,28 @@ class ComparisonToolApp:
         dialog.columnconfigure(1, weight=1)
         values = self._combined_known_attributes(job_name)
         selected_var = tk.StringVar()
-        ttk.Label(dialog, text="属性名").grid(row=0, column=0, sticky="w", padx=8, pady=8)
-        ttk.Combobox(dialog, textvariable=selected_var, values=values, width=50).grid(row=0, column=1, sticky="ew", padx=8, pady=8)
+        ttk.Label(dialog, text="属性名").grid(row=0, column=0, sticky="w", padx=8, pady=(8, 8))
+        if target_kind == "pool":
+            ttk.Entry(dialog, textvariable=selected_var).grid(row=0, column=1, sticky="ew", padx=8, pady=(8, 8))
+        else:
+            def refresh_candidates() -> None:
+                keyword = selected_var.get().strip().lower()
+                if keyword:
+                    filtered = [value for value in values if value.lower().startswith(keyword)]
+                else:
+                    filtered = list(values)
+                combo["values"] = filtered
+
+            combo = ttk.Combobox(dialog, textvariable=selected_var, values=values, width=50, postcommand=refresh_candidates)
+            combo.grid(row=0, column=1, sticky="ew", padx=8, pady=(8, 8))
 
         def add_value() -> None:
             value = selected_var.get().strip()
             if not value:
                 messagebox.showinfo("確認", "属性名を入力してください。", parent=dialog)
+                return
+            if target_kind != "pool" and value not in values:
+                messagebox.showinfo("確認", "候補に存在する属性のみ追加できます。", parent=dialog)
                 return
             updated = self._sorted_unique([*self._attribute_model(job_name, target_kind), value])
             self._set_attribute_model(job_name, target_kind, updated)
@@ -1008,6 +1161,7 @@ class ComparisonToolApp:
         buttons.grid(row=1, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
         ttk.Button(buttons, text="追加", command=add_value).grid(row=0, column=0, padx=(0, 4))
         ttk.Button(buttons, text="キャンセル", command=dialog.destroy).grid(row=0, column=1)
+        self._center_dialog(dialog)
 
     def _remove_selected_attribute(self, job_name: str, target_kind: str) -> None:
         view = self._attribute_view(job_name, target_kind)
@@ -1015,9 +1169,30 @@ class ComparisonToolApp:
         selected = [values[int(item_id)] for item_id in view.selection()]
         if not selected:
             return
+        if target_kind in {"exclude", "target_only"} and job_name in MULTI_FILE_JOB_NAMES:
+            scope_name = self.job_active_scope_keys.get(job_name, self._selected_scope_key(job_name))
+            if scope_name == "standard" or self._is_parent_scope(job_name, scope_name):
+                if not messagebox.askyesno("確認", "選択した属性を下位タイプからも削除しますか？"):
+                    return
+                self._save_scope_state(job_name, scope_name=scope_name)
+                self._propagate_scope_attribute_removal(job_name, target_kind, selected)
+                self._save_and_reload_after_scope_propagation(job_name, "属性を削除しました。")
+                return
         updated = [value for value in values if value not in selected]
         self._set_attribute_model(job_name, target_kind, updated)
         self._refresh_attribute_table(view, updated)
+
+    def _center_dialog(self, dialog: tk.Toplevel) -> None:
+        dialog.update_idletasks()
+        root_x = self.root.winfo_rootx()
+        root_y = self.root.winfo_rooty()
+        root_width = self.root.winfo_width()
+        root_height = self.root.winfo_height()
+        dialog_width = dialog.winfo_width()
+        dialog_height = dialog.winfo_height()
+        pos_x = root_x + max((root_width - dialog_width) // 2, 0)
+        pos_y = root_y + max((root_height - dialog_height) // 2, 0)
+        dialog.geometry(f"+{pos_x}+{pos_y}")
 
     def _excluded_attributes_for_dump_pool(self, job_name: str) -> set[str]:
         excluded: set[str] = set()
@@ -1423,6 +1598,7 @@ class ComparisonToolApp:
         self._refresh_attribute_table(self.job_target_only_views[job_name], self.job_target_only_models[job_name])
         self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
         self._refresh_mapping_view(job_name)
+        self._refresh_propagate_buttons(job_name, scope_name)
 
     def _selected_scope_key(self, job_name: str, default: str = "standard") -> str:
         scope_var = self.job_scope_vars.get(job_name)
@@ -1434,6 +1610,143 @@ class ComparisonToolApp:
         if scope_name == "standard":
             return "標準"
         return f"{scope_name} [親]" if use_as_parent else scope_name
+
+    def _refresh_propagate_buttons(self, job_name: str, scope_name: str) -> None:
+        visible = job_name in MULTI_FILE_JOB_NAMES and (scope_name == "standard" or self._is_parent_scope(job_name, scope_name))
+        for kind in ("exclude", "mappings", "target_only"):
+            button = getattr(self, "job_propagate_buttons", {}).get((job_name, kind))
+            if button is None:
+                continue
+            if visible:
+                button.grid()
+            else:
+                button.grid_remove()
+
+    def _is_parent_scope(self, job_name: str, scope_name: str) -> bool:
+        if scope_name == "standard":
+            return False
+        return bool(self.job_scope_states.get(job_name, {}).get(scope_name, {}).get("use_as_parent", False))
+
+    def _find_parent_scope(self, job_name: str) -> str | None:
+        for scope_name, state in self.job_scope_states.get(job_name, {}).items():
+            if scope_name == "standard":
+                continue
+            if bool(state.get("use_as_parent", False)):
+                return scope_name
+        return None
+
+    def _propagate_scope_attributes(self, job_name: str, target_kind: str) -> None:
+        scope_name = self.job_active_scope_keys.get(job_name, self._selected_scope_key(job_name))
+        labels = {
+            "exclude": "比較対象外一覧",
+            "mappings": "マッピング一覧",
+            "target_only": "移行先での追加属性一覧",
+        }
+        if not messagebox.askyesno("確認", f"下位タイプに「{labels[target_kind]}」の属性をコピーしますか？すでにある場合は追加されません。"):
+            return
+        self._save_scope_state(job_name, scope_name=scope_name)
+        if target_kind == "mappings":
+            self._propagate_scope_mappings(job_name, scope_name)
+        else:
+            self._propagate_scope_list_values(job_name, scope_name, target_kind)
+        self._save_and_reload_after_scope_propagation(job_name, "属性をコピーしました。")
+
+    def _propagate_scope_list_values(self, job_name: str, scope_name: str, target_kind: str) -> None:
+        states = self.job_scope_states.get(job_name, {})
+        source_values = list((states.get(scope_name) or {}).get(target_kind, []) or [])
+        parent_scope = self._find_parent_scope(job_name)
+        if scope_name == "standard":
+            if parent_scope:
+                parent_state = states.get(parent_scope)
+                if parent_state is not None:
+                    parent_state[target_kind] = self._sorted_unique([*list(parent_state.get(target_kind, [])), *source_values])
+            for child_scope, child_state in states.items():
+                if child_scope in {"standard", parent_scope}:
+                    continue
+                child_state[target_kind] = self._sorted_unique([*list(child_state.get(target_kind, [])), *source_values])
+            return
+        for child_scope, child_state in states.items():
+            if child_scope in {"standard", scope_name}:
+                continue
+            child_state[target_kind] = self._sorted_unique([*list(child_state.get(target_kind, [])), *source_values])
+
+    def _propagate_scope_attribute_removal(self, job_name: str, target_kind: str, selected: list[str]) -> None:
+        states = self.job_scope_states.get(job_name, {})
+        scope_name = getattr(self, "job_active_scope_keys", {}).get(job_name, "standard")
+        target_scopes: list[str] = [scope_name]
+        if scope_name == "standard":
+            parent_scope = self._find_parent_scope(job_name)
+            if parent_scope:
+                target_scopes.append(parent_scope)
+            target_scopes.extend(scope for scope in states if scope not in {"standard", parent_scope})
+        else:
+            target_scopes.extend(scope for scope in states if scope not in {"standard", scope_name})
+        for target_scope in target_scopes:
+            state = states.get(target_scope)
+            if state is None:
+                continue
+            state[target_kind] = [value for value in list(state.get(target_kind, [])) if value not in selected]
+
+    @staticmethod
+    def _mapping_propagation_identity(item: dict) -> tuple[str, str]:
+        source = str(item.get("source", "") or "")
+        if item.get("target"):
+            return source, str(item.get("target", "") or "")
+        return source, "|".join(str(value) for value in list(item.get("target_candidates", [])) if value)
+
+    def _merge_propagated_mappings(self, existing: list[dict], additions: list[dict]) -> list[dict]:
+        merged = [dict(item) for item in existing or []]
+        existing_keys = {self._mapping_propagation_identity(item) for item in merged}
+        for item in additions or []:
+            key = self._mapping_propagation_identity(item)
+            if key in existing_keys:
+                continue
+            merged.append(dict(item))
+            existing_keys.add(key)
+        return merged
+
+    def _propagate_scope_mappings(self, job_name: str, scope_name: str) -> None:
+        states = self.job_scope_states.get(job_name, {})
+        source_values = [dict(item) for item in (states.get(scope_name) or {}).get("mappings", [])]
+        parent_scope = self._find_parent_scope(job_name)
+        if scope_name == "standard":
+            if parent_scope:
+                parent_state = states.get(parent_scope)
+                if parent_state is not None:
+                    parent_state["mappings"] = self._merge_propagated_mappings(parent_state.get("mappings", []), source_values)
+            for child_scope, child_state in states.items():
+                if child_scope in {"standard", parent_scope}:
+                    continue
+                child_state["mappings"] = self._merge_propagated_mappings(child_state.get("mappings", []), source_values)
+            return
+        for child_scope, child_state in states.items():
+            if child_scope in {"standard", scope_name}:
+                continue
+            child_state["mappings"] = self._merge_propagated_mappings(child_state.get("mappings", []), source_values)
+
+    def _propagate_scope_mapping_removal(self, job_name: str, mapping_item: dict) -> None:
+        states = self.job_scope_states.get(job_name, {})
+        scope_name = getattr(self, "job_active_scope_keys", {}).get(job_name, "standard")
+        target_scopes: list[str] = [scope_name]
+        if scope_name == "standard":
+            parent_scope = self._find_parent_scope(job_name)
+            if parent_scope:
+                target_scopes.append(parent_scope)
+            target_scopes.extend(scope for scope in states if scope not in {"standard", parent_scope})
+        else:
+            target_scopes.extend(scope for scope in states if scope not in {"standard", scope_name})
+        removal_key = self._mapping_propagation_identity(mapping_item)
+        for target_scope in target_scopes:
+            state = states.get(target_scope)
+            if state is None:
+                continue
+            state["mappings"] = [dict(item) for item in list(state.get("mappings", [])) if self._mapping_propagation_identity(item) != removal_key]
+
+    def _save_and_reload_after_scope_propagation(self, job_name: str, message: str) -> None:
+        active_scope = self.job_active_scope_keys.get(job_name, self._selected_scope_key(job_name))
+        self._load_scope_into_views(job_name, active_scope)
+        self.save_config(self.config_path)
+        messagebox.showinfo("確認", message)
 
     def _refresh_standard_attribute_view(self) -> None:
         if self.standard_attribute_view is None:
