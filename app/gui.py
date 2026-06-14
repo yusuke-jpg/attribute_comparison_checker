@@ -75,6 +75,8 @@ class ComparisonToolApp:
         self.log_widget: tk.Text | None = None
         self.run_button: ttk.Button | None = None
         self.export_sql_button: ttk.Button | None = None
+        self.main_notebook: ttk.Notebook | None = None
+        self.log_tab: ttk.Frame | None = None
         self.settings_notebook: ttk.Notebook | None = None
         self._build_ui()
         self.load_config(self.config_path)
@@ -85,10 +87,12 @@ class ComparisonToolApp:
         self.root.rowconfigure(0, weight=1)
         notebook = ttk.Notebook(self.root)
         notebook.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        self.main_notebook = notebook
 
         process_frame = ttk.Frame(notebook, padding=12)
         settings_frame = ttk.Frame(notebook, padding=12)
         log_frame = ttk.Frame(notebook, padding=12)
+        self.log_tab = log_frame
         notebook.add(process_frame, text="処理内容")
         notebook.add(settings_frame, text="設定")
         notebook.add(log_frame, text="実行ログ")
@@ -108,24 +112,48 @@ class ComparisonToolApp:
 
         right_controls = ttk.Frame(footer)
         right_controls.grid(row=0, column=1, sticky="e")
-        ttk.Label(right_controls, textvariable=self.status_var).grid(row=0, column=0, sticky="e")
         self.run_button = ttk.Button(right_controls, text="実行", command=self.run_comparison)
-        self.run_button.grid(row=0, column=1, padx=(8, 0))
+        self.run_button.grid(row=0, column=0, padx=(8, 0))
         self.export_sql_button = ttk.Button(right_controls, text="SQL出力", command=self.export_sql)
-        self.export_sql_button.grid(row=0, column=2, padx=(8, 0))
+        self.export_sql_button.grid(row=0, column=1, padx=(8, 0))
 
     def _build_process_tab(self, frame: ttk.Frame) -> None:
         frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(0, weight=0)
-        frame.rowconfigure(1, weight=1)
+        frame.rowconfigure(0, weight=1)
 
-        jobs_group = ttk.LabelFrame(frame, text="処理対象", padding=12)
+        canvas = tk.Canvas(frame, highlightthickness=0)
+        yscroll = ttk.Scrollbar(frame, orient="vertical", command=canvas.yview)
+        xscroll = ttk.Scrollbar(frame, orient="horizontal", command=canvas.xview)
+        canvas.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        yscroll.grid(row=0, column=1, sticky="ns")
+        xscroll.grid(row=1, column=0, sticky="ew")
+
+        body = ttk.Frame(canvas)
+        body.columnconfigure(0, weight=1)
+        canvas_window = canvas.create_window((0, 0), window=body, anchor="nw")
+
+        def on_body_configure(_event=None) -> None:
+            canvas.configure(scrollregion=canvas.bbox("all"))
+
+        def on_canvas_configure(event) -> None:
+            canvas.itemconfigure(canvas_window, width=max(event.width, body.winfo_reqwidth()))
+
+        body.bind("<Configure>", on_body_configure)
+        canvas.bind("<Configure>", on_canvas_configure)
+        self._bind_canvas_mousewheel(canvas)
+
+        jobs_group = ttk.LabelFrame(body, text="処理対象", padding=12)
         jobs_group.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         self._build_jobs_section(jobs_group)
 
-        paths_group = ttk.LabelFrame(frame, text="入出力", padding=12)
+        paths_group = ttk.LabelFrame(body, text="入出力", padding=12)
         paths_group.grid(row=1, column=0, sticky="nsew")
         self._build_paths_section(paths_group)
+
+        canvas.update_idletasks()
+        canvas.yview_moveto(0.0)
+        canvas.xview_moveto(0.0)
 
     def _build_paths_section(self, frame: ttk.LabelFrame) -> None:
         frame.columnconfigure(0, weight=1)
@@ -755,6 +783,8 @@ class ComparisonToolApp:
     def run_comparison(self) -> None:
         self.save_config(self.config_path)
         self.status_var.set("実行中")
+        if self.main_notebook is not None and self.log_tab is not None:
+            self.main_notebook.select(self.log_tab)
         if self.run_button is not None:
             self.run_button.configure(state="disabled")
         self._append_log(f"実行開始: {self.config_path}")

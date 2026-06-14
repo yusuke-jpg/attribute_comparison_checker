@@ -10,7 +10,7 @@ def create_connection() -> duckdb.DuckDBPyConnection:
 
 
 def register_csv(connection: duckdb.DuckDBPyConnection, table_name: str, csv_path: Path) -> None:
-    escaped = str(csv_path).replace("\\", "\\\\").replace("'", "''")
+    escaped = csv_path.resolve().as_posix().replace("'", "''")
     raw_table_name = f"{table_name}__raw"
     connection.execute(
         f"""

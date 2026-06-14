@@ -25,6 +25,7 @@ from app.content_compare import run_content_compare
 from app.build_gui import _bump_semver, _normalize_semver_text
 from app.gui import ComparisonToolApp
 from app.idcorr_loader import load_idcorr
+from app.duckdb_loader import register_csv
 from app.models import ErrorRecord, IdCorrConfig, JobArtifacts, JobConfig, MultiValueNormalizeConfig, ResultRecord, SqlExportConfig, WarningRecord
 from app.models import AppConfig, GlobalConfig, OutputConfig, StandardDefinition, OverrideDefinition
 from app.normalizer import normalize_output_value
@@ -56,6 +57,24 @@ class ComparerTests(unittest.TestCase):
             path = Path(tmp) / "sample.csv"
             path.write_text("col1,col2,col3\n1,2,3\n", encoding="utf-8")
             self.assertEqual(["col1", "col2", "col3"], ComparisonToolApp._read_csv_headers(path))
+
+    def test_register_csv_uses_posix_path_for_duckdb(self) -> None:
+        class FakeConnection:
+            def __init__(self) -> None:
+                self.queries: list[str] = []
+
+            def execute(self, query: str):
+                self.queries.append(query)
+                if "describe select *" in query:
+                    return type("DescribeResult", (), {"fetchall": lambda _self: [("ColA",)]})()
+                return self
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.csv"
+            path.write_text("ColA\n1\n", encoding="utf-8")
+            connection = FakeConnection()
+            register_csv(connection, "sample", path)
+            self.assertIn(path.resolve().as_posix(), connection.queries[0])
 
     def test_normalize_semver_text_accepts_v_prefix(self) -> None:
         self.assertEqual("1.2.3", _normalize_semver_text("v1.2.3"))
