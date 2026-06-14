@@ -54,7 +54,6 @@ dist\AttributeComparisonTool\
 主な配布物:
 - `AttributeComparisonTool.exe`
 - `config\compare_config.yaml`
-- `sql\`
 - `input\`
 - `output\`
 - `README.md`
@@ -81,7 +80,7 @@ dist\AttributeComparisonTool\
 - `config\compare_config.local.yaml` は必要に応じて利用者環境で作成する
 - `input\` 配下の CSV は配布物には含めない
 - `output\` は実行時に使用する
-- 配布用の `config\compare_config.yaml` / `sql\` / `README.md` は `build_exe.ps1` が dist 直下へコピーする
+- 配布用の `config\compare_config.yaml` / `README.md` は `build_exe.ps1` が dist 直下へコピーする
 
 ## 8. 現時点の注意事項
 - 本リポジトリには PyInstaller を依存として固定していない

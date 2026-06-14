@@ -1864,7 +1864,7 @@ class ComparisonToolApp:
 
         base_sql_export = base_data.setdefault("sql_export", {})
         base_sql_export["file_prefixes"] = copy.deepcopy(merged_sql_export.get("file_prefixes") or {})
-        for key in ("source_db", "target_db", "output_dir", "template_dir"):
+        for key in ("source_db", "target_db", "output_dir"):
             base_sql_export.pop(key, None)
 
         base_data["comparison_jobs"] = self._build_base_job_configs(merged_jobs)
@@ -1887,7 +1887,6 @@ class ComparisonToolApp:
             if key in merged_sql_export:
                 local_sql_export[key] = merged_sql_export.get(key)
         local_sql_export.pop("file_prefixes", None)
-        local_sql_export.pop("template_dir", None)
 
         local_data["comparison_jobs"] = self._build_local_job_configs(merged_jobs)
         local_data["type_overrides"] = copy.deepcopy(self.config_data.get("type_overrides") or {})
