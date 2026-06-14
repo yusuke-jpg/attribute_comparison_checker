@@ -1381,6 +1381,45 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual(["authors"], app.job_repeat_attribute_models["d2snapshot"])
         self.assertEqual([], app.job_attribute_pool_models["d2snapshot"])
 
+    def test_run_autosave_saves_current_config_without_announcement(self) -> None:
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app._suspend_autosave = False
+        app._autosave_after_id = "after-1"
+        app.config_path = Path("config/compare_config.local.yaml")
+        captured: list[tuple[Path, bool, bool]] = []
+
+        def fake_save(path=None, update_current_path=True, announce=True):
+            captured.append((path, update_current_path, announce))
+
+        app.save_config = fake_save
+        app._run_autosave()
+        self.assertIsNone(app._autosave_after_id)
+        self.assertEqual([(Path("config/compare_config.local.yaml"), True, False)], captured)
+
+    def test_queue_autosave_replaces_previous_timer(self) -> None:
+        class DummyRoot:
+            def __init__(self) -> None:
+                self.cancelled: list[str] = []
+                self.calls: list[tuple[int, object]] = []
+
+            def after_cancel(self, after_id: str) -> None:
+                self.cancelled.append(after_id)
+
+            def after(self, delay: int, callback) -> str:
+                self.calls.append((delay, callback))
+                return "after-2"
+
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.root = DummyRoot()
+        app._suspend_autosave = False
+        app._autosave_after_id = "after-1"
+        app.config_path = Path("config/compare_config.local.yaml")
+        app._queue_autosave()
+        self.assertEqual(["after-1"], app.root.cancelled)
+        self.assertEqual(1, len(app.root.calls))
+        self.assertEqual(250, app.root.calls[0][0])
+        self.assertEqual("after-2", app._autosave_after_id)
+
     def test_apply_config_to_form_loads_single_type_jobs_from_standard_scope(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.config_data = {

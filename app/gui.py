@@ -79,7 +79,10 @@ class ComparisonToolApp:
         self.main_notebook: ttk.Notebook | None = None
         self.log_tab: ttk.Frame | None = None
         self.settings_notebook: ttk.Notebook | None = None
+        self._suspend_autosave = False
+        self._autosave_after_id: str | None = None
         self._build_ui()
+        self._register_autosave_handlers()
         self.load_config(self.config_path)
 
     def _build_ui(self) -> None:
@@ -534,9 +537,10 @@ class ComparisonToolApp:
         exclude_tools = ttk.Frame(exclude_frame)
         exclude_tools.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         ttk.Button(exclude_tools, text="追加", command=lambda job=job_name: self._open_attribute_picker(job, "exclude")).grid(row=0, column=0, padx=(0, 4))
-        ttk.Button(exclude_tools, text="削除", command=lambda job=job_name: self._remove_selected_attribute(job, "exclude")).grid(row=0, column=1)
+        ttk.Button(exclude_tools, text="編集", command=lambda job=job_name: self._edit_selected_exclude_attribute(job)).grid(row=0, column=1, padx=(0, 4))
+        ttk.Button(exclude_tools, text="削除", command=lambda job=job_name: self._remove_selected_attribute(job, "exclude")).grid(row=0, column=2)
         propagate_exclude = ttk.Button(exclude_tools, text="下位タイプに属性継承", command=lambda job=job_name: self._propagate_scope_attributes(job, "exclude"))
-        propagate_exclude.grid(row=0, column=2, padx=(8, 0))
+        propagate_exclude.grid(row=0, column=3, padx=(8, 0))
         self.job_propagate_buttons[(job_name, "exclude")] = propagate_exclude
         exclude_tree = ttk.Treeview(exclude_frame, columns=("attribute_name", "description"), show="headings", height=5, style="HeaderColor.Treeview")
         exclude_tree.heading("attribute_name", text="属性名")
@@ -601,16 +605,20 @@ class ComparisonToolApp:
             self.save_config(Path(selected), update_current_path=False)
 
     def load_config(self, path: Path) -> None:
+        self._suspend_autosave = True
         self.config_path = path.resolve()
-        self._clear_form()
-        self.base_config_path, self.local_config_path, self.base_config_data, self.local_config_data, self.config_data = self._load_config_parts(
-            self.config_path
-        )
-        self._apply_config_to_form()
-        self.refresh_header_previews()
-        self.status_var.set(f"設定読込: {self.config_path}")
+        try:
+            self._clear_form()
+            self.base_config_path, self.local_config_path, self.base_config_data, self.local_config_data, self.config_data = self._load_config_parts(
+                self.config_path
+            )
+            self._apply_config_to_form()
+            self.refresh_header_previews()
+            self.status_var.set(f"設定読込: {self.config_path}")
+        finally:
+            self._suspend_autosave = False
 
-    def save_config(self, path: Path | None = None, update_current_path: bool = True) -> None:
+    def save_config(self, path: Path | None = None, update_current_path: bool = True, announce: bool = True) -> None:
         self._apply_form_to_config()
         target = (path or self.config_path).resolve()
         if path is None and target.name in {BASE_CONFIG_NAME, LOCAL_CONFIG_NAME} and self.base_config_path and self.local_config_path:
@@ -618,19 +626,58 @@ class ComparisonToolApp:
             self.base_config_path, self.local_config_path, self.base_config_data, self.local_config_data, self.config_data = self._load_config_parts(
                 self.local_config_path if self.config_path.name == LOCAL_CONFIG_NAME else self.base_config_path
             )
-            self._apply_config_to_form()
-            if update_current_path:
+            self._suspend_autosave = True
+            try:
+                self._apply_config_to_form()
+            finally:
+                self._suspend_autosave = False
+            if announce and update_current_path:
                 self.status_var.set(f"設定保存: {self.base_config_path} / {self.local_config_path}")
-            else:
+            elif announce:
                 self.status_var.set(f"設定エクスポート: {self.base_config_path} / {self.local_config_path}")
             return
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(yaml.safe_dump(self.config_data, allow_unicode=True, sort_keys=False), encoding="utf-8")
         if update_current_path:
             self.config_path = target
-            self.status_var.set(f"設定保存: {self.config_path}")
+            if announce:
+                self.status_var.set(f"設定保存: {self.config_path}")
             return
-        self.status_var.set(f"設定エクスポート: {target}")
+        if announce:
+            self.status_var.set(f"設定エクスポート: {target}")
+
+    def _register_autosave_handlers(self) -> None:
+        autosave_vars: list[tk.Variable] = [
+            *self.path_vars.values(),
+            *self.sql_file_prefix_vars.values(),
+            *self.job_enabled_vars.values(),
+            self.display_mode_var,
+            self.sql_export_source_db_var,
+            self.sql_export_target_db_var,
+            self.standard_type_name_var,
+            self.standard_sql_object_name_var,
+        ]
+        for var in autosave_vars:
+            var.trace_add("write", lambda *_args: self._queue_autosave())
+
+    def _queue_autosave(self) -> None:
+        if getattr(self, "_suspend_autosave", False) or not getattr(self, "config_path", None):
+            return
+        root = getattr(self, "root", None)
+        if root is None:
+            return
+        if getattr(self, "_autosave_after_id", None) is not None:
+            try:
+                root.after_cancel(self._autosave_after_id)
+            except Exception:
+                pass
+        self._autosave_after_id = root.after(250, self._run_autosave)
+
+    def _run_autosave(self) -> None:
+        self._autosave_after_id = None
+        if getattr(self, "_suspend_autosave", False) or not getattr(self, "config_path", None):
+            return
+        self.save_config(self.config_path, announce=False)
 
     def refresh_header_previews(self) -> None:
         self._apply_form_to_config()
@@ -905,6 +952,7 @@ class ComparisonToolApp:
         if selected:
             var.set(selected)
             self.refresh_header_previews()
+            self._queue_autosave()
 
     def _open_mapping_dialog(self, job_name: str, index: int | None = None) -> None:
         dialog = tk.Toplevel(self.root)
@@ -949,6 +997,7 @@ class ComparisonToolApp:
             else:
                 self.job_mapping_models[job_name][index] = item
             self._refresh_mapping_view(job_name)
+            self._queue_autosave()
             dialog.destroy()
 
         button_frame = ttk.Frame(dialog)
@@ -979,6 +1028,7 @@ class ComparisonToolApp:
                 return
         del self.job_mapping_models[job_name][index]
         self._refresh_mapping_view(job_name)
+        self._queue_autosave()
 
     def _selected_mapping_index(self, job_name: str) -> int | None:
         selection = self.job_mapping_views[job_name].selection()
@@ -1076,6 +1126,7 @@ class ComparisonToolApp:
         self._set_attribute_model(job_name, target_kind, updated_target)
         self._refresh_attribute_table(self._attribute_view(job_name, source_kind), remaining)
         self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated_target)
+        self._queue_autosave()
 
     def _move_all_attributes(self, job_name: str, source_kind: str, target_kind: str) -> None:
         source_values = list(self._attribute_model(job_name, source_kind))
@@ -1087,6 +1138,7 @@ class ComparisonToolApp:
         self._set_attribute_model(job_name, target_kind, updated_target)
         self._refresh_attribute_table(self._attribute_view(job_name, source_kind), [])
         self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated_target)
+        self._queue_autosave()
 
     def _attribute_model(self, job_name: str, kind: str) -> list[str]:
         if kind == "pool":
@@ -1165,6 +1217,7 @@ class ComparisonToolApp:
         self._refresh_attribute_table(self.job_single_attribute_views[job_name], self.job_single_attribute_models[job_name])
         self._refresh_attribute_table(self.job_repeat_attribute_views[job_name], self.job_repeat_attribute_models[job_name])
         self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
+        self._queue_autosave()
 
     def _open_dump_dialog(self, job_name: str) -> None:
         dialog = tk.Toplevel(self.root)
@@ -1191,6 +1244,7 @@ class ComparisonToolApp:
             pool = [attr for attr in classifications if attr not in excluded_for_pool]
             self.job_attribute_pool_models[job_name] = self._sorted_unique(pool)
             self._refresh_attribute_table(self.job_attribute_pool_views[job_name], self.job_attribute_pool_models[job_name])
+            self._queue_autosave()
             dialog.destroy()
 
         buttons = ttk.Frame(dialog)
@@ -1275,12 +1329,52 @@ class ComparisonToolApp:
                 self._refresh_exclude_table(job_name)
             else:
                 self._refresh_attribute_table(self._attribute_view(job_name, target_kind), updated)
+            self._queue_autosave()
             dialog.destroy()
 
         buttons = ttk.Frame(dialog)
         button_row = 2 if target_kind == "exclude" else 1
         buttons.grid(row=button_row, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
         ttk.Button(buttons, text="追加", command=add_value).grid(row=0, column=0, padx=(0, 4))
+        ttk.Button(buttons, text="キャンセル", command=dialog.destroy).grid(row=0, column=1)
+        self._center_dialog(dialog)
+
+    def _edit_selected_exclude_attribute(self, job_name: str) -> None:
+        view = self.job_exclude_views[job_name]
+        selection = view.selection()
+        if not selection:
+            messagebox.showinfo("確認", "編集する属性を選択してください。")
+            return
+        index = int(selection[0])
+        values = self.job_exclude_models[job_name]
+        if not (0 <= index < len(values)):
+            return
+        attribute_name = values[index]
+        current_description = getattr(self, "job_exclude_description_models", {}).get(job_name, {}).get(attribute_name, "")
+
+        dialog = tk.Toplevel(self.root)
+        dialog.title("比較対象外説明編集")
+        dialog.transient(self.root)
+        dialog.grab_set()
+        dialog.columnconfigure(1, weight=1)
+
+        description_var = tk.StringVar(value=current_description)
+        ttk.Label(dialog, text="属性名").grid(row=0, column=0, sticky="w", padx=8, pady=(8, 8))
+        ttk.Label(dialog, text=attribute_name).grid(row=0, column=1, sticky="w", padx=8, pady=(8, 8))
+        ttk.Label(dialog, text="説明").grid(row=1, column=0, sticky="w", padx=8, pady=(0, 8))
+        ttk.Entry(dialog, textvariable=description_var).grid(row=1, column=1, sticky="ew", padx=8, pady=(0, 8))
+
+        def save_description() -> None:
+            descriptions = dict(getattr(self, "job_exclude_description_models", {}).get(job_name, {}))
+            descriptions[attribute_name] = description_var.get().strip()
+            self.job_exclude_description_models[job_name] = descriptions
+            self._refresh_exclude_table(job_name)
+            self._queue_autosave()
+            dialog.destroy()
+
+        buttons = ttk.Frame(dialog)
+        buttons.grid(row=2, column=0, columnspan=2, sticky="e", padx=8, pady=(0, 8))
+        ttk.Button(buttons, text="保存", command=save_description).grid(row=0, column=0, padx=(0, 4))
         ttk.Button(buttons, text="キャンセル", command=dialog.destroy).grid(row=0, column=1)
         self._center_dialog(dialog)
 
@@ -1308,6 +1402,7 @@ class ComparisonToolApp:
                 self._refresh_exclude_table(job_name)
             else:
                 self._refresh_attribute_table(view, updated)
+        self._queue_autosave()
 
     def _center_dialog(self, dialog: tk.Toplevel) -> None:
         dialog.update_idletasks()
@@ -1585,6 +1680,7 @@ class ComparisonToolApp:
         self.job_active_scope_keys[job_name] = next_scope
         self._load_scope_into_views(job_name, next_scope)
         self._refresh_parent_scope_control(job_name)
+        self._queue_autosave()
 
     def _toggle_parent_scope(self, job_name: str) -> None:
         if job_name not in MULTI_FILE_JOB_NAMES:
@@ -1602,6 +1698,7 @@ class ComparisonToolApp:
         self._configure_scope_selector(job_name)
         self.job_scope_vars[job_name].set(self._scope_display_name(scope_name))
         self._refresh_parent_scope_control(job_name)
+        self._queue_autosave()
 
     def _refresh_parent_scope_control(self, job_name: str) -> None:
         check = getattr(self, "job_parent_scope_checks", {}).get(job_name)
@@ -1652,6 +1749,7 @@ class ComparisonToolApp:
                 self._scope_display_name(type_name, bool(states[type_name].get("use_as_parent", False)))
             )
             self._load_scope_into_views(job_name, type_name)
+            self._queue_autosave()
             dialog.destroy()
 
         buttons = ttk.Frame(dialog)
@@ -1693,6 +1791,7 @@ class ComparisonToolApp:
                 messagebox.showerror("コピーエラー", "コピー元またはコピー先のタイプが見つかりません。", parent=dialog)
                 return
             self._load_scope_into_views(job_name, current_scope)
+            self._queue_autosave()
             dialog.destroy()
 
         buttons = ttk.Frame(dialog)
@@ -1944,7 +2043,7 @@ class ComparisonToolApp:
     def _save_and_reload_after_scope_propagation(self, job_name: str, message: str) -> None:
         active_scope = self.job_active_scope_keys.get(job_name, self._selected_scope_key(job_name))
         self._load_scope_into_views(job_name, active_scope)
-        self.save_config(self.config_path)
+        self.save_config(self.config_path, announce=False)
         messagebox.showinfo("確認", message)
 
     def _refresh_standard_attribute_view(self) -> None:
@@ -1961,6 +2060,7 @@ class ComparisonToolApp:
         self.standard_type_name_models[self.standard_attribute_active_job] = self.standard_type_name_var.get().strip()
         self.standard_sql_object_name_models[self.standard_attribute_active_job] = self.standard_sql_object_name_var.get().strip()
         self._refresh_standard_attribute_view()
+        self._queue_autosave()
 
     def _add_standard_attribute(self) -> None:
         dialog = tk.Toplevel(self.root)
@@ -1980,6 +2080,7 @@ class ComparisonToolApp:
             job_name = self._job_name_from_display_name(self.standard_attribute_type_var.get())
             self.standard_attribute_models[job_name] = self._sorted_unique([*self.standard_attribute_models.get(job_name, []), value])
             self._refresh_standard_attribute_view()
+            self._queue_autosave()
             dialog.destroy()
 
         buttons = ttk.Frame(dialog)
@@ -1997,6 +2098,7 @@ class ComparisonToolApp:
             return
         self.standard_attribute_models[job_name] = [value for value in values if value not in selected]
         self._refresh_standard_attribute_view()
+        self._queue_autosave()
 
     @staticmethod
     def _ordered_unique(values: list[str]) -> list[str]:
