@@ -105,8 +105,14 @@ global:
       - r_version_label
       exclude_attributes:
       - r_creator_name
+      - r_is_public
       - r_modifier
       - r_object_id
+      exclude_attribute_details:
+        r_is_public: ACLによって変わる値。ACL名の差分は見ているので、この属性は比較対象外とする。
+        r_creator_name: 作成者名。移行時は移行者になるため差異が発生する。
+        r_modifier: 更新者。作成者名。移行時はdmadminになるため差異が発生する。
+        r_object_id: オブジェクトID.移行先出採番されるため差異が発生する。
       attribute_mappings: []
       target_only_attributes: []
     folder:
@@ -205,8 +211,14 @@ global:
       - r_version_label
       exclude_attributes:
       - r_creator_name
+      - r_is_public
       - r_modifier
       - r_object_id
+      exclude_attribute_details:
+        r_is_public: ACLによって変わる値。ACL名の差分は見ているので、この属性は比較対象外とする。
+        r_creator_name: 作成者名。移行時は移行ユーザになるため差異が発生する。
+        r_modifier: 更新者。移行時は作成者になるため差異が発生する。
+        r_object_id: オブジェクトID.移行先出採番されるため差異が発生する。
       attribute_mappings: []
       target_only_attributes: []
     document:
@@ -302,12 +314,15 @@ global:
       - r_order_no
       - r_version_label
       exclude_attributes:
-      - acl_domain
-      - acl_name
       - r_creator_name
       - r_link_cnt
       - r_link_high_cnt
       - r_object_id
+      exclude_attribute_details:
+        r_object_id: オブジェクトID.移行先出採番されるため差異が発生する。
+        r_link_cnt: VD時の子文書数。ただし移行元のデータが壊れている現象があり、移行先で正しい値になるため、比較対象外とする。
+        r_link_high_cnt: VD時の最大子文書数。ただし移行元のデータが壊れている現象があり、移行先で正しい値になるため、比較対象外とする。
+        r_creator_name: 作成者。移行時は移行者のユーザ名になるため差異が発生する。
       attribute_mappings: []
       target_only_attributes: []
     content:
@@ -376,7 +391,17 @@ global:
       exclude_attributes:
       - data_ticket
       - format
+      - i_vstamp
+      - parent_count
       - set_client
+      - set_file
+      exclude_attribute_details:
+        data_ticket: コンテンツ取得時に内部で使用しているチケット。移行元と移行先で変わる。
+        format: dm_formatのr_object_idが表示。移行元と移行先で変わる。
+        set_client: コンテンツを取得した際の日時。移行元と移行先で変わる。
+        set_file: コンテンツを取得した際のファイルパス。移行元と移行先で変わる。
+        i_vstamp: 更新回数。移行時は0となる。
+        parent_count: コンテンツが紐づく親オブジェクト数。移行時は1コンテンツに1オブジェクトとなるため差異が発生する。
       attribute_mappings: []
       target_only_attributes: []
     d2snapshot:
@@ -483,6 +508,7 @@ global:
       - r_creator_name
       - r_modify_date
       - r_object_id
+      exclude_attribute_details: {}
       attribute_mappings: []
       target_only_attributes: []
     snapshot:
@@ -578,7 +604,23 @@ global:
       - r_order_no
       - r_version_label
       exclude_attributes:
+      - i_cabinet_id
+      - i_chronicle_id
+      - i_folder_id
+      - i_vstamp
+      - r_assembled_from_id
+      - r_creation_date
+      - r_modify_date
       - r_object_id
+      exclude_attribute_details:
+        r_object_id: 移行先で新規に割り振られるID
+        i_cabinet_id: キャビネットのID.移行先のキャビネットIDとなるため差異が発生する。
+        i_chronicle_id: クロニクルID。移行先で採番されるため、差異が発生する。
+        i_folder_id: フォルダID。移行先で採番されるため、差異が発生する。
+        i_vstamp: 更新回数。移行先での更新回数となるため差異が発生する。
+        r_assembled_from_id: スナップショット構造をもつオブジェクトのID。移行先で採番されるため差異が発生する。
+        r_creation_date: 作成日。移行時の作成日になるため差異が発生する。
+        r_modify_date: 更新日。移行時の時間となるため差異が発生する。
       attribute_mappings: []
       target_only_attributes: []
     vd_structure:
@@ -600,6 +642,7 @@ global:
       - version_label
       repeat_attributes: []
       exclude_attributes: []
+      exclude_attribute_details: {}
       attribute_mappings: []
       target_only_attributes: []
     snapshot_structure:
@@ -623,6 +666,7 @@ global:
       exclude_attributes:
       - component_chron_id
       - r_object_id
+      exclude_attribute_details: {}
       attribute_mappings: []
       target_only_attributes: []
 output:
