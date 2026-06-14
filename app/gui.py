@@ -23,7 +23,7 @@ class ComparisonToolApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
         self.root.title(f"属性比較ツール v{__version__}")
-        self.root.geometry("1220x820")
+        self._set_initial_window_size()
         self.config_path = Path(default_config_path()).resolve()
         self.base_config_path: Path | None = None
         self.local_config_path: Path | None = None
@@ -72,6 +72,7 @@ class ComparisonToolApp:
         self.sql_export_source_db_var = tk.StringVar(value="oracle")
         self.sql_export_target_db_var = tk.StringVar(value="sqlserver")
         self.status_var = tk.StringVar(value="準備完了")
+        self.window_size_var = tk.StringVar(value="")
         self.mapping_dialog_vars: dict[str, tk.StringVar] = {}
         self.log_widget: tk.Text | None = None
         self.run_button: ttk.Button | None = None
@@ -83,7 +84,18 @@ class ComparisonToolApp:
         self._autosave_after_id: str | None = None
         self._build_ui()
         self._register_autosave_handlers()
+        self.root.bind("<Configure>", self._on_root_configure)
         self.load_config(self.config_path)
+
+    def _set_initial_window_size(self) -> None:
+        self.root.update_idletasks()
+        screen_width = max(self.root.winfo_screenwidth(), 1280)
+        screen_height = max(self.root.winfo_screenheight(), 900)
+        width = min(max(int(screen_width * 0.9), 1500), screen_width)
+        height = min(max(int(screen_height * 0.9), 980), screen_height)
+        pos_x = max((screen_width - width) // 2, 0)
+        pos_y = max((screen_height - height) // 2, 0)
+        self.root.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
 
     def _build_ui(self) -> None:
         self._configure_styles()
@@ -113,9 +125,10 @@ class ComparisonToolApp:
         ttk.Button(left_controls, text="設定読込", command=self.load_config_dialog).grid(row=0, column=0, padx=(0, 8))
         ttk.Button(left_controls, text="設定保存", command=self.save_config).grid(row=0, column=1, padx=(0, 8))
         ttk.Button(left_controls, text="設定エクスポート", command=self.export_config_dialog).grid(row=0, column=2)
+        ttk.Label(footer, textvariable=self.window_size_var).grid(row=0, column=1, sticky="e", padx=(0, 12))
 
         right_controls = ttk.Frame(footer)
-        right_controls.grid(row=0, column=1, sticky="e")
+        right_controls.grid(row=0, column=2, sticky="e")
         self.run_button = ttk.Button(right_controls, text="実行", command=self.run_comparison)
         self.run_button.grid(row=0, column=0, padx=(8, 0))
         self.export_sql_button = ttk.Button(right_controls, text="SQL出力", command=self.export_sql)
@@ -241,6 +254,21 @@ class ComparisonToolApp:
         ttk.Entry(frame, textvariable=target_var).grid(row=2, column=1, columnspan=2, sticky="ew", padx=8)
         ttk.Label(frame, text="SQLファイル名プレフィックス").grid(row=3, column=0, sticky="w", pady=4)
         ttk.Entry(frame, textvariable=sql_prefix_var).grid(row=3, column=1, columnspan=2, sticky="ew", padx=8)
+        if job_name == "snapshot":
+            ttk.Label(
+                frame,
+                text="※ Revision idcorr で同一文書参照を確認。dm_assembly に存在するレコードのみ比較",
+            ).grid(row=4, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        if job_name == "vd_structure":
+            ttk.Label(
+                frame,
+                text="※ component_id は idcorr リストで同一文書参照を確認。parent_id は直接比較しない",
+            ).grid(row=5, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        if job_name == "snapshot_structure":
+            ttk.Label(
+                frame,
+                text="※ component_id と parent_id は idcorr リストで同一文書参照を確認",
+            ).grid(row=6, column=0, columnspan=3, sticky="w", pady=(6, 0))
 
     def _build_jobs_section(self, frame: ttk.LabelFrame) -> None:
         for index, job_name in enumerate(JOB_NAMES):
@@ -364,7 +392,12 @@ class ComparisonToolApp:
 
     def _build_dump_job_settings(self, frame: ttk.Frame, job_name: str) -> None:
         frame.columnconfigure(0, weight=1)
-        frame.rowconfigure(1, weight=1)
+        info_texts = {
+            "snapshot": "※ Revision idcorr で同一文書参照を確認。dm_assembly に存在するレコードのみ比較",
+            "vd_structure": "※ component_id は idcorr リストで同一文書参照を確認。parent_id は直接比較しない",
+            "snapshot_structure": "※ component_id と parent_id は idcorr リストで同一文書参照を確認",
+        }
+        info_text = info_texts.get(job_name, "")
 
         top_controls = ttk.Frame(frame)
         top_controls.grid(row=0, column=0, sticky="ew", pady=(0, 8))
@@ -388,12 +421,18 @@ class ComparisonToolApp:
             dump_button_column = 5
         ttk.Button(top_controls, text="Documentum Dumpから属性読込", command=lambda job=job_name: self._open_dump_dialog(job)).grid(row=0, column=dump_button_column, sticky="w")
 
+        body_grid_row = 1
+        if info_text:
+            ttk.Label(frame, text=info_text).grid(row=1, column=0, sticky="w", pady=(0, 8))
+            body_grid_row = 2
+        frame.rowconfigure(body_grid_row, weight=1)
+
         body_host = frame
         body = frame
-        row_offset = 1
+        row_offset = body_grid_row
         if job_name in MULTI_FILE_JOB_NAMES:
             body_host = ttk.Frame(frame)
-            body_host.grid(row=1, column=0, sticky="nsew")
+            body_host.grid(row=body_grid_row, column=0, sticky="nsew")
             body_host.columnconfigure(0, weight=1)
             body_host.rowconfigure(0, weight=1)
             canvas = tk.Canvas(body_host, highlightthickness=0)
@@ -425,8 +464,7 @@ class ComparisonToolApp:
             frame.columnconfigure(0, weight=1)
             frame.columnconfigure(1, weight=0)
             frame.columnconfigure(2, weight=1)
-            frame.rowconfigure(1, weight=1)
-            frame.rowconfigure(3, weight=1)
+            frame.rowconfigure(body_grid_row + 2, weight=1)
 
         top_section = ttk.Frame(body)
         top_section.grid(row=row_offset + 0, column=0, columnspan=3, sticky="ew")
@@ -612,6 +650,7 @@ class ComparisonToolApp:
             self.base_config_path, self.local_config_path, self.base_config_data, self.local_config_data, self.config_data = self._load_config_parts(
                 self.config_path
             )
+            self._apply_window_size_from_config()
             self._apply_config_to_form()
             self.refresh_header_previews()
             self.status_var.set(f"設定読込: {self.config_path}")
@@ -678,6 +717,37 @@ class ComparisonToolApp:
         if getattr(self, "_suspend_autosave", False) or not getattr(self, "config_path", None):
             return
         self.save_config(self.config_path, announce=False)
+
+    def _on_root_configure(self, event) -> None:
+        if event.widget is not self.root:
+            return
+        self._update_window_size_state(event.width, event.height)
+
+    def _update_window_size_state(self, width: int, height: int) -> None:
+        if width <= 1 or height <= 1:
+            return
+        self.window_size_var.set(f"現在サイズ: {width} x {height}")
+        ui_window = self.config_data.setdefault("ui_window", {})
+        if ui_window.get("width") == width and ui_window.get("height") == height:
+            return
+        ui_window["width"] = width
+        ui_window["height"] = height
+        self._queue_autosave()
+
+    def _apply_window_size_from_config(self) -> None:
+        ui_window = self.config_data.get("ui_window") or {}
+        width = int(ui_window.get("width") or 0)
+        height = int(ui_window.get("height") or 0)
+        if width <= 0 or height <= 0:
+            return
+        screen_width = max(self.root.winfo_screenwidth(), width)
+        screen_height = max(self.root.winfo_screenheight(), height)
+        width = min(width, screen_width)
+        height = min(height, screen_height)
+        pos_x = max((screen_width - width) // 2, 0)
+        pos_y = max((screen_height - height) // 2, 0)
+        self.root.geometry(f"{width}x{height}+{pos_x}+{pos_y}")
+        self.window_size_var.set(f"現在サイズ: {width} x {height}")
 
     def refresh_header_previews(self) -> None:
         self._apply_form_to_config()
@@ -2188,6 +2258,12 @@ class ComparisonToolApp:
             if key in merged_sql_export:
                 local_sql_export[key] = merged_sql_export.get(key)
         local_sql_export.pop("file_prefixes", None)
+
+        local_ui_window = local_data.setdefault("ui_window", {})
+        merged_ui_window = self.config_data.get("ui_window") or {}
+        for key in ("width", "height"):
+            if key in merged_ui_window:
+                local_ui_window[key] = merged_ui_window.get(key)
 
         local_data["comparison_jobs"] = self._build_local_job_configs(merged_jobs)
         local_data["type_overrides"] = copy.deepcopy(self.config_data.get("type_overrides") or {})

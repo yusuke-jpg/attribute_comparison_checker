@@ -1420,6 +1420,24 @@ class ComparerTests(unittest.TestCase):
         self.assertEqual(250, app.root.calls[0][0])
         self.assertEqual("after-2", app._autosave_after_id)
 
+    def test_update_window_size_state_updates_config_and_label(self) -> None:
+        class DummyVar:
+            def __init__(self) -> None:
+                self.value = ""
+
+            def set(self, value: str) -> None:
+                self.value = value
+
+        app = ComparisonToolApp.__new__(ComparisonToolApp)
+        app.window_size_var = DummyVar()
+        app.config_data = {}
+        queued: list[str] = []
+        app._queue_autosave = lambda: queued.append("autosave")
+        app._update_window_size_state(1600, 1000)
+        self.assertEqual("現在サイズ: 1600 x 1000", app.window_size_var.value)
+        self.assertEqual({"width": 1600, "height": 1000}, app.config_data["ui_window"])
+        self.assertEqual(["autosave"], queued)
+
     def test_apply_config_to_form_loads_single_type_jobs_from_standard_scope(self) -> None:
         app = ComparisonToolApp.__new__(ComparisonToolApp)
         app.config_data = {
