@@ -125,7 +125,10 @@ class ComparisonToolApp:
         ttk.Button(left_controls, text="設定読込", command=self.load_config_dialog).grid(row=0, column=0, padx=(0, 8))
         ttk.Button(left_controls, text="設定保存", command=self.save_config).grid(row=0, column=1, padx=(0, 8))
         ttk.Button(left_controls, text="設定エクスポート", command=self.export_config_dialog).grid(row=0, column=2)
-        ttk.Label(footer, textvariable=self.window_size_var).grid(row=0, column=1, sticky="e", padx=(0, 12))
+        center_info = ttk.Frame(footer)
+        center_info.grid(row=0, column=1, sticky="e")
+        ttk.Label(center_info, text=f"バージョン: {__version__}").grid(row=0, column=0, sticky="e", padx=(0, 12))
+        ttk.Label(center_info, textvariable=self.window_size_var).grid(row=0, column=1, sticky="e", padx=(0, 12))
 
         right_controls = ttk.Frame(footer)
         right_controls.grid(row=0, column=2, sticky="e")
